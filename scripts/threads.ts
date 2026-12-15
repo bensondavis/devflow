@@ -168,6 +168,7 @@ function main(): void {
           'threads.ts list [--pr 123] [--repo owner/repo] [--unresolved-only]',
           'threads.ts reply --thread-id <id> --body "msg"',
           'threads.ts resolve --thread-id <id>',
+          'threads.ts approve --pr 123 [--repo owner/repo]',
           'threads.ts post-review --pr 123 --repo owner/repo --file review.json',
           'threads.ts compare --repo owner/repo --base <sha> --head <sha>',
         ],
@@ -247,13 +248,22 @@ function main(): void {
     return;
   }
 
+  if (command === 'approve') {
+    const result = ghJson<{ id: number; html_url: string; state: string }>(
+      ['api', '-X', 'POST', `repos/${ctx.fullRepo}/pulls/${ctx.number}/reviews`, '--input', '-'],
+      JSON.stringify({ commit_id: ctx.headRefOid, event: 'APPROVE' })
+    );
+    console.log(JSON.stringify({ status: 'approved', pr: ctx.number, repo: ctx.fullRepo, review: result }));
+    return;
+  }
+
   if (command === 'post-review') {
     const draftFile = String(args.file || '');
     if (!draftFile) throw new Error('--file <path-to-review-json> is required');
     const draft = JSON.parse(fs.readFileSync(draftFile, 'utf8')) as ReviewDraft;
     const payload = {
       commit_id: ctx.headRefOid,
-      body: draft.body,
+      body: draft.event === 'APPROVE' ? '' : (draft.body ?? ''),
       event: draft.event,
       comments: (draft.comments ?? []).map((c) => ({
         path: c.path,
