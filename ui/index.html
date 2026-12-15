@@ -253,6 +253,26 @@
     }
     .card-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
     .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 16px; }
+    .kpi.k-cost .value { color: #2dd4bf; }
+    .metric-pill {
+      font-family: var(--mono); font-size: 11px; padding: 2px 8px; border-radius: 999px;
+      background: rgba(20, 184, 166, 0.14); border: 1px solid rgba(20, 184, 166, 0.35); color: #5eead4;
+    }
+    .bar-track {
+      width: 110px; height: 8px; border-radius: 999px; background: var(--surface-2);
+      border: 1px solid var(--border); overflow: hidden; display: inline-block; vertical-align: middle;
+    }
+    .bar-fill { height: 100%; background: linear-gradient(90deg, #14b8a6, #38bdf8); border-radius: 999px; }
+    .stacked-bar {
+      display: flex; width: 100%; height: 12px; border-radius: 999px; overflow: hidden;
+      background: var(--surface-2); border: 1px solid var(--border); margin: 10px 0 8px;
+    }
+    .seg-in { background: #60a5fa; }
+    .seg-out { background: #34d399; }
+    .seg-cw { background: #f59e0b; }
+    .seg-cr { background: #14b8a6; }
+    .legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+    .legend-dot { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 5px; }
   </style>
 </head>
 <body>
@@ -281,6 +301,7 @@
       <div class="tabs">
         <button class="tab active" data-view="tasks" onclick="setView('tasks')">Tasks & PRs</button>
         <button class="tab" data-view="plans" onclick="setView('plans')">Plans & Stacks</button>
+        <button class="tab" data-view="metrics" onclick="setView('metrics')">Metrics</button>
         <button class="tab" data-view="workspace" onclick="setView('workspace')">Repos & Worktrees</button>
         <button class="tab" data-view="integrations" onclick="setView('integrations')">Plugins & MCPs</button>
         <button class="tab" data-view="memory" onclick="setView('memory')">Review Memory</button>
@@ -316,6 +337,29 @@
       if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
       if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
       return `${Math.floor(diff / 86400)}d ago`;
+    }
+
+    function formatTokens(n) {
+      if (!n || n <= 0) return '0';
+      if (n >= 1000000) return `${(n / 1000000).toFixed(1)}M`;
+      if (n >= 1000) return `${(n / 1000).toFixed(1)}k`;
+      return String(Math.round(n));
+    }
+
+    function formatCost(usd) {
+      if (!usd || usd <= 0) return '$0.00';
+      if (usd < 0.01) return `$${usd.toFixed(4)}`;
+      return `$${usd.toFixed(2)}`;
+    }
+
+    function formatDuration(ms) {
+      if (!ms || ms <= 0) return '0s';
+      const sec = Math.floor(ms / 1000);
+      if (sec < 60) return `${sec}s`;
+      const min = Math.floor(sec / 60);
+      if (min < 60) return `${min}m ${sec % 60}s`;
+      const hr = Math.floor(min / 60);
+      return `${hr}h ${min % 60}m`;
     }
 
     function statusLabel(s) {
@@ -378,13 +422,15 @@
       await refreshAll();
     }
 
-    function renderKpis(tasks, plans, workspace, integrations) {
+    function renderKpis(tasks, plans, workspace, integrations, metrics) {
       const workingCount = tasks.filter(t => t.status === 'working' || t.status === 'reviewing').length;
       const draftPlans = plans.filter(p => p.status === 'draft').length;
       const inputCount = tasks.filter(t => t.status === 'needs_input' || t.status === 'error').length + draftPlans;
       const idleCount = tasks.filter(t => t.status === 'idle').length;
       const doneCount = tasks.filter(t => t.status === 'completed').length;
       const mcpCount = (integrations?.mcps || []).length;
+      const totalCost = metrics?.totals?.costUSD || 0;
+      const totalTokens = metrics?.totals?.totalTokens || 0;
 
       document.getElementById('kpis').innerHTML = `
         <div class="kpi k-input" onclick="setFilter('needs_input')">
@@ -406,6 +452,10 @@
         <div class="kpi k-done" onclick="setFilter('completed')">
           <div class="label">Completed</div>
           <div class="value">${doneCount}</div>
+        </div>
+        <div class="kpi k-cost" onclick="setView('metrics')">
+          <div class="label">Spend / Tokens</div>
+          <div class="value">${esc(formatCost(totalCost))} <span style="font-size:13px;color:var(--muted)">· ${esc(formatTokens(totalTokens))}</span></div>
         </div>
         <div class="kpi" onclick="setView('workspace')">
           <div class="label">Repos / Worktrees</div>
@@ -485,7 +535,8 @@
       `;
     }
 
-    function renderTasks(tasks) {
+    function renderTasks(tasks, metrics) {
+      const metricByTask = new Map((metrics?.tasks || []).map(m => [m.id, m]));
       const q = (document.getElementById('searchInput')?.value || '').trim().toLowerCase();
       const filtered = tasks.filter(t => {
         if (currentFilter === 'needs_input' && t.status !== 'needs_input' && t.status !== 'error') return false;
@@ -509,7 +560,9 @@
         </div>`;
       }
 
-      return `<div class="task-list">${filtered.map(t => `
+      return `<div class="task-list">${filtered.map(t => {
+        const tm = metricByTask.get(t.id);
+        return `
         <div class="card status-${esc(t.status)}">
           <div class="card-top">
             <div>
@@ -518,6 +571,7 @@
                 <span class="badge b-${esc(t.status)}">${esc(statusLabel(t.status))}</span>
                 <h3 class="card-title">${esc(t.title)}</h3>
                 <span class="slug">${esc(t.id)}</span>
+                ${tm && (tm.totalTokens > 0 || tm.costUSD > 0) ? `<span class="metric-pill">${esc(formatTokens(tm.totalTokens))} tok · ${esc(formatCost(tm.costUSD))}</span>` : ''}
               </div>
               <div class="status-detail">${esc(t.statusDetail)} · Updated ${esc(timeAgo(t.updatedAt))}</div>
               ${t.needsInputReason ? `<div class="status-detail" style="color:#fcd34d;font-weight:600">Needs Input: ${esc(t.needsInputReason)}</div>` : ''}
@@ -575,10 +629,11 @@
             </details>
           ` : ''}
         </div>
-      `).join('')}</div>`;
+      `;}).join('')}</div>`;
     }
 
-    function renderPlans(plans) {
+    function renderPlans(plans, metrics) {
+      const metricByPlan = new Map((metrics?.projects || []).map(m => [m.id, m]));
       if (!plans || plans.length === 0) {
         return `<div class="empty">
           <div style="font-size:15px;font-weight:700;color:var(--text);margin-bottom:6px">No plans created yet</div>
@@ -589,6 +644,7 @@
       return `<div class="task-list">${plans.map(p => {
         const done = (p.subtasks || []).filter(s => s.status === 'merged' || s.status === 'completed').length;
         const total = (p.subtasks || []).length;
+        const pm = metricByPlan.get(p.id);
         return `
           <div class="card status-${esc(p.status)}">
             <div class="card-top">
@@ -598,6 +654,7 @@
                   <span class="badge b-type">PR Strategy: ${esc(p.prStrategy)}</span>
                   <h3 class="card-title">${esc(p.title)}</h3>
                   <span class="slug">${esc(p.id)}</span>
+                  ${pm && (pm.totalTokens > 0 || pm.costUSD > 0) ? `<span class="metric-pill">${esc(formatTokens(pm.totalTokens))} tok · ${esc(formatCost(pm.costUSD))}</span>` : ''}
                 </div>
                 <div class="status-detail">${done}/${total} subtasks complete · Updated ${esc(timeAgo(p.updatedAt))}</div>
               </div>
@@ -713,17 +770,160 @@
       </tbody></table>`;
     }
 
+    function renderMetrics(metrics) {
+      if (!metrics || !metrics.totals) {
+        return `<div class="empty">No token or cost metrics collected yet. Run tasks or plans inside Claude Code to populate telemetry.</div>`;
+      }
+      const t = metrics.totals;
+      const projects = metrics.projects || [];
+      const tasks = metrics.tasks || [];
+      const models = metrics.models || [];
+      const sessions = metrics.sessions || [];
+      const tokBase = Math.max(1, t.totalTokens);
+      const pIn = (t.inputTokens / tokBase) * 100;
+      const pOut = (t.outputTokens / tokBase) * 100;
+      const pCw = (t.cacheWriteTokens / tokBase) * 100;
+      const pCr = (t.cacheReadTokens / tokBase) * 100;
+      const maxProjCost = Math.max(0.0001, ...projects.map(p => p.costUSD || 0));
+      const maxTaskCost = Math.max(0.0001, ...tasks.map(x => x.costUSD || 0));
+
+      return `
+        <div class="kpi-grid">
+          <div class="kpi k-cost">
+            <div class="label">Total Spend</div>
+            <div class="value">${esc(formatCost(t.costUSD))}</div>
+          </div>
+          <div class="kpi">
+            <div class="label">Total Tokens</div>
+            <div class="value">${esc(formatTokens(t.totalTokens))}</div>
+          </div>
+          <div class="kpi">
+            <div class="label">Output / Thinking</div>
+            <div class="value">${esc(formatTokens(t.outputTokens))} <span style="font-size:13px;color:var(--muted)">(${esc(formatTokens(t.thinkingTokens))} think)</span></div>
+          </div>
+          <div class="kpi">
+            <div class="label">Cache Hit Rate</div>
+            <div class="value">${Math.round((t.cacheHitRate || 0) * 100)}%</div>
+          </div>
+          <div class="kpi k-done">
+            <div class="label">Projects Done</div>
+            <div class="value">${t.projectsDone}/${t.projectCount} <span style="font-size:13px;color:var(--muted)">${esc(formatCost(t.projectsCostUSD))}</span></div>
+          </div>
+          <div class="kpi k-done">
+            <div class="label">Tasks Done</div>
+            <div class="value">${t.tasksDone}/${t.taskCount} <span style="font-size:13px;color:var(--muted)">${esc(formatCost(t.tasksCostUSD))}</span></div>
+          </div>
+        </div>
+
+        <div class="card" style="margin-bottom:18px">
+          <div class="card-top">
+            <h3 class="card-title">Token Composition (${t.sessionCount} session${t.sessionCount === 1 ? '' : 's'})</h3>
+            <span class="mono" style="color:var(--muted)">Total ${esc(formatTokens(t.totalTokens))} · ${esc(formatCost(t.costUSD))}</span>
+          </div>
+          <div class="stacked-bar">
+            <div class="seg-in" style="width:${pIn.toFixed(2)}%" title="Input: ${t.inputTokens}"></div>
+            <div class="seg-out" style="width:${pOut.toFixed(2)}%" title="Output: ${t.outputTokens}"></div>
+            <div class="seg-cw" style="width:${pCw.toFixed(2)}%" title="Cache Write: ${t.cacheWriteTokens}"></div>
+            <div class="seg-cr" style="width:${pCr.toFixed(2)}%" title="Cache Read: ${t.cacheReadTokens}"></div>
+          </div>
+          <div class="legend">
+            <span><span class="legend-dot seg-in"></span>Input: ${esc(formatTokens(t.inputTokens))}</span>
+            <span><span class="legend-dot seg-out"></span>Output: ${esc(formatTokens(t.outputTokens))} (Thinking: ${esc(formatTokens(t.thinkingTokens))})</span>
+            <span><span class="legend-dot seg-cw"></span>Cache Write: ${esc(formatTokens(t.cacheWriteTokens))}</span>
+            <span><span class="legend-dot seg-cr"></span>Cache Read: ${esc(formatTokens(t.cacheReadTokens))}</span>
+          </div>
+        </div>
+
+        <div class="section-title">Projects — Tokens &amp; Cost (${projects.length})</div>
+        ${projects.length === 0
+          ? `<div class="empty">No projects tracked yet.</div>`
+          : `<table><thead><tr><th>Project</th><th>Status</th><th>Subtasks</th><th>Input / Out</th><th>Cache Read</th><th>Total Tokens</th><th>Share</th><th>Cost</th></tr></thead><tbody>
+              ${projects.map(p => `
+                <tr>
+                  <td><strong>${esc(p.title)}</strong> <span class="slug">${esc(p.id)}</span></td>
+                  <td><span class="badge b-${esc(p.status)}">${esc(statusLabel(p.status))}</span></td>
+                  <td class="mono">${p.doneSubtasks ?? 0}/${p.totalSubtasks ?? 0}</td>
+                  <td class="mono">${esc(formatTokens(p.inputTokens))} / ${esc(formatTokens(p.outputTokens))}</td>
+                  <td class="mono">${esc(formatTokens(p.cacheReadTokens))}</td>
+                  <td class="mono"><strong>${esc(formatTokens(p.totalTokens))}</strong></td>
+                  <td><span class="bar-track"><span class="bar-fill" style="width:${Math.round(((p.costUSD || 0) / maxProjCost) * 100)}%"></span></span></td>
+                  <td class="mono"><strong>${esc(formatCost(p.costUSD))}</strong></td>
+                </tr>
+              `).join('')}
+            </tbody></table>`
+        }
+
+        <div class="section-title">Tasks — Tokens &amp; Cost (${tasks.length})</div>
+        ${tasks.length === 0
+          ? `<div class="empty">No tasks tracked yet.</div>`
+          : `<table><thead><tr><th>Task</th><th>Type</th><th>Status</th><th>Repos</th><th>Input / Out</th><th>Total Tokens</th><th>Share</th><th>Cost</th></tr></thead><tbody>
+              ${tasks.map(tk => `
+                <tr>
+                  <td><strong>${esc(tk.title)}</strong> <span class="slug">${esc(tk.id)}</span></td>
+                  <td><span class="badge b-type">${esc(tk.type || 'work')}</span></td>
+                  <td><span class="badge b-${esc(tk.status)}">${esc(statusLabel(tk.status))}</span></td>
+                  <td class="mono" style="color:var(--muted)">${esc((tk.repos || []).join(', ') || '—')}</td>
+                  <td class="mono">${esc(formatTokens(tk.inputTokens))} / ${esc(formatTokens(tk.outputTokens))}</td>
+                  <td class="mono"><strong>${esc(formatTokens(tk.totalTokens))}</strong></td>
+                  <td><span class="bar-track"><span class="bar-fill" style="width:${Math.round(((tk.costUSD || 0) / maxTaskCost) * 100)}%"></span></span></td>
+                  <td class="mono"><strong>${esc(formatCost(tk.costUSD))}</strong></td>
+                </tr>
+              `).join('')}
+            </tbody></table>`
+        }
+
+        <div class="grid-2" style="margin-top:18px">
+          <div>
+            <div class="section-title" style="margin-top:0">By Model (${models.length})</div>
+            ${models.length === 0
+              ? `<div class="empty">No model usage recorded yet.</div>`
+              : `<table><thead><tr><th>Model</th><th>Input</th><th>Output</th><th>Cache Read</th><th>Cost</th></tr></thead><tbody>
+                  ${models.map(mod => `
+                    <tr>
+                      <td class="mono"><strong>${esc(mod.model)}</strong></td>
+                      <td class="mono">${esc(formatTokens(mod.inputTokens))}</td>
+                      <td class="mono">${esc(formatTokens(mod.outputTokens))}</td>
+                      <td class="mono">${esc(formatTokens(mod.cacheReadTokens))}</td>
+                      <td class="mono"><strong>${esc(formatCost(mod.costUSD))}</strong></td>
+                    </tr>
+                  `).join('')}
+                </tbody></table>`
+            }
+          </div>
+          <div>
+            <div class="section-title" style="margin-top:0">Recent Sessions (${sessions.length})</div>
+            ${sessions.length === 0
+              ? `<div class="empty">No Claude sessions recorded for this workspace.</div>`
+              : `<table><thead><tr><th>Session</th><th>Ended</th><th>Duration</th><th>Lines +/-</th><th>Tokens</th><th>Cost</th></tr></thead><tbody>
+                  ${sessions.slice(0, 10).map(s => `
+                    <tr>
+                      <td class="mono">${esc(s.sessionId.slice(0, 8))}</td>
+                      <td style="color:var(--muted)">${esc(timeAgo(s.endedAt))}</td>
+                      <td class="mono">${esc(formatDuration(s.durationMs))}</td>
+                      <td class="mono"><span style="color:#4ade80">+${s.linesAdded || 0}</span>/<span style="color:#f87171">-${s.linesRemoved || 0}</span></td>
+                      <td class="mono">${esc(formatTokens(s.totalTokens))}</td>
+                      <td class="mono"><strong>${esc(formatCost(s.costUSD))}</strong></td>
+                    </tr>
+                  `).join('')}
+                </tbody></table>`
+            }
+          </div>
+        </div>
+      `;
+    }
+
     function render() {
       if (!snapshot) return;
       document.getElementById('workspacePath').textContent = snapshot.workspace.workspaceRoot;
       const tasks = snapshot.state.tasks || [];
       const plans = snapshot.plans || [];
-      renderKpis(tasks, plans, snapshot.workspace, snapshot.integrations);
+      renderKpis(tasks, plans, snapshot.workspace, snapshot.integrations, snapshot.metrics);
       renderAttention(tasks, plans, snapshot.bgJobs);
 
       const content = document.getElementById('content');
-      if (currentView === 'tasks') content.innerHTML = renderTasks(tasks);
-      else if (currentView === 'plans') content.innerHTML = renderPlans(plans);
+      if (currentView === 'tasks') content.innerHTML = renderTasks(tasks, snapshot.metrics);
+      else if (currentView === 'plans') content.innerHTML = renderPlans(plans, snapshot.metrics);
+      else if (currentView === 'metrics') content.innerHTML = renderMetrics(snapshot.metrics);
       else if (currentView === 'workspace') content.innerHTML = renderWorkspace(snapshot.workspace);
       else if (currentView === 'integrations') content.innerHTML = renderIntegrations(snapshot.integrations);
       else content.innerHTML = renderMemory(snapshot.memory || []);

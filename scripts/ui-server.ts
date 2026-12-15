@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { finishBgJob, loadBgRegistry, reconcileBgJobs, registerBgJob, saveBgRegistry } from './bg.ts';
 import { parseArgs } from './gh.ts';
 import { discoverIntegrations, discoverIntegrationsAsync, type IntegrationsReport } from './integrations.ts';
+import { collectWorkspaceMetrics } from './metrics.ts';
 import { approvePlanById, loadAllPlans } from './plans.ts';
 import { loadState, saveState, type TaskStatus } from './state.ts';
 import { getWorkspacePaths, initWorkspace } from './workspace.ts';
@@ -92,7 +93,8 @@ function buildSnapshot(baseDir?: string): Record<string, unknown> {
   const memory = readAllMemory(workspace.memoryDir);
   const integrations = getIntegrationsFast(baseDir);
   const bgJobs = reconcileBgJobs(baseDir);
-  return { ts: new Date().toISOString(), workspace, state, plans, memory, integrations, bgJobs };
+  const metrics = collectWorkspaceMetrics(baseDir);
+  return { ts: new Date().toISOString(), workspace, state, plans, memory, integrations, bgJobs, metrics };
 }
 
 function readBody(req: http.IncomingMessage): Promise<string> {
@@ -147,6 +149,12 @@ function serveForeground(port: number, baseDir?: string): void {
     if (req.method === 'GET' && pathname === '/api/snapshot') {
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify(buildSnapshot(baseDir)));
+      return;
+    }
+
+    if (req.method === 'GET' && pathname === '/api/metrics') {
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify(collectWorkspaceMetrics(baseDir)));
       return;
     }
 

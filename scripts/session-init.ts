@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { reconcileBgJobs } from './bg.ts';
 import { discoverIntegrations } from './integrations.ts';
+import { recordSessionMeta, syncSessionMetrics } from './metrics.ts';
 import { loadAllPlans } from './plans.ts';
 
 interface WorkspaceSummary {
@@ -15,8 +16,35 @@ interface StateSummary {
   tasks?: Array<{ status: string }>;
 }
 
+function captureSessionContext(defaultCwd: string): void {
+  try {
+    if (process.stdin.isTTY) return;
+    const raw = fs.readFileSync(0, 'utf8').trim();
+    if (!raw) return;
+    const payload = JSON.parse(raw) as {
+      session_id?: string;
+      transcript_path?: string;
+      cwd?: string;
+    };
+    if (payload.session_id) {
+      recordSessionMeta({
+        sessionId: payload.session_id,
+        transcriptPath: payload.transcript_path,
+        cwd: payload.cwd ?? defaultCwd,
+      });
+      syncSessionMetrics({
+        sessionId: payload.session_id,
+        transcriptPath: payload.transcript_path,
+      });
+    }
+  } catch {
+    // Non-fatal
+  }
+}
+
 function main(): void {
   const cwd = process.cwd();
+  captureSessionContext(cwd);
   const scriptDir = path.dirname(fileURLToPath(import.meta.url));
   const pluginRoot = path.resolve(scriptDir, '..');
 

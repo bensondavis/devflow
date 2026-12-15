@@ -8,12 +8,14 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "tui": "bash scripts/run-node.sh scripts/tui.ts",
+    "devflow": "bash scripts/devflow-cli.sh",
+    "tui": "bash scripts/devflow-cli.sh tui",
     "setup": "bash scripts/setup.sh",
     "ensure-node24": "bash scripts/ensure-node24.sh",
     "publish-gh": "bash scripts/run-node.sh scripts/publish.ts push",
     "bump": "bash scripts/run-node.sh scripts/publish.ts bump",
     "status": "bash scripts/run-node.sh scripts/status.ts",
+    "metrics": "bash scripts/run-node.sh scripts/metrics.ts summary",
     "resume": "bash scripts/run-node.sh scripts/bg.ts reconcile"
   },
   "devDependencies": {

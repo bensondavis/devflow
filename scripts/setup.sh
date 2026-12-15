@@ -19,6 +19,10 @@ if [[ -d "${PWD}/devflow" ]]; then
   printf '24\n' > "${PWD}/devflow/.nvmrc"
 fi
 
+# Install same-terminal devflow CLI launcher at ~/.local/bin/devflow (non-fatal)
+mkdir -p "${HOME}/.local/bin" 2>/dev/null || true
+ln -sf "${SCRIPT_DIR}/devflow-cli.sh" "${HOME}/.local/bin/devflow" 2>/dev/null || true
+
 # Output combined JSON summary cleanly using Node 24
 "$NODE24_BIN" -e '
 const nodeSetup = JSON.parse(process.argv[1]);

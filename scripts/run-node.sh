@@ -135,6 +135,9 @@ if [[ -z "$NODE24_BIN" ]]; then
     SAFE_DIR="${SAFE_DIR//\"/\\\"}"
     printf '{"decision":"block","reason":"devflow: Node.js 24 is not installed yet. Run /devflow:setup (or bash %s/setup.sh) to install and enforce Node 24 via nvm.","hookSpecificOutput":{"hookEventName":"UserPromptSubmit","suppressOriginalPrompt":true}}\n' "$SAFE_DIR"
     exit 0
+  elif [[ "$HOOK_MODE" == "metrics" ]]; then
+    # Skip silently before Node 24 is installed
+    exit 0
   elif [[ "$HOOK_MODE" == "guard" ]]; then
     # Lightweight pure-bash fallback guard before Node 24 is installed
     INPUT_PAYLOAD="$(cat || true)"
