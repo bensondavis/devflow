@@ -1,0 +1,20 @@
+{
+  "name": "devflow",
+  "version": "0.11.0",
+  "description": "Zero-manual-setup Claude Code plugin for multi-repo org workflows: read-only base clones, isolated git worktrees, plan mode with internal subtasks & stacked PRs, smart CI/E2E triage, Superpowers & MCP integration, plus live Web UI and Terminal UI (TUI).",
+  "author": {
+    "name": "devflow"
+  },
+  "keywords": [
+    "github",
+    "pr-review",
+    "worktrees",
+    "stacked-prs",
+    "plan-mode",
+    "tui",
+    "dashboard",
+    "superpowers",
+    "mcp",
+    "ci-triage"
+  ]
+}

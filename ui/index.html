@@ -1,0 +1,745 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>devflow — Workspace, Plans & PR Control Center</title>
+  <style>
+    :root {
+      --bg: #0b0f17;
+      --surface: #121826;
+      --surface-2: #192235;
+      --border: #25324a;
+      --text: #e6edf7;
+      --muted: #8fa1bf;
+      --accent: #60a5fa;
+      --working: #22c55e;
+      --working-bg: rgba(34, 197, 94, 0.14);
+      --input: #f59e0b;
+      --input-bg: rgba(245, 158, 11, 0.16);
+      --danger: #ef4444;
+      --danger-bg: rgba(239, 68, 68, 0.16);
+      --idle: #94a3b8;
+      --idle-bg: rgba(148, 163, 184, 0.14);
+      --review: #a78bfa;
+      --review-bg: rgba(167, 139, 250, 0.16);
+      --done: #10b981;
+      --done-bg: rgba(16, 185, 129, 0.14);
+      --radius: 12px;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      font-size: 14px;
+      line-height: 1.5;
+    }
+
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: rgba(11, 15, 23, 0.92);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+      padding: 14px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand-logo {
+      width: 34px; height: 34px; border-radius: 9px;
+      background: linear-gradient(135deg, #3b82f6, #8b5cf6);
+      display: grid; place-items: center;
+      font-weight: 800; font-size: 16px; color: #fff;
+    }
+    .brand h1 { margin: 0; font-size: 17px; font-weight: 700; }
+    .brand .sub { color: var(--muted); font-size: 12px; font-family: var(--mono); }
+    .header-right { display: flex; align-items: center; gap: 10px; }
+
+    .live-pill {
+      display: inline-flex; align-items: center; gap: 7px;
+      padding: 5px 11px; border-radius: 999px;
+      font-size: 12px; font-weight: 600;
+      background: var(--surface); border: 1px solid var(--border); color: var(--muted);
+    }
+    .live-dot {
+      width: 8px; height: 8px; border-radius: 50%;
+      background: var(--working); box-shadow: 0 0 8px var(--working);
+      animation: pulse 2s infinite;
+    }
+    .live-dot.offline { background: var(--danger); box-shadow: none; animation: none; }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(0.85); }
+    }
+
+    button {
+      font-family: var(--sans); font-size: 12px; font-weight: 600;
+      border: 1px solid var(--border); background: var(--surface-2); color: var(--text);
+      padding: 6px 12px; border-radius: 8px; cursor: pointer;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    button:hover { background: #22304a; border-color: #364a6e; }
+    button.primary { background: #2563eb; border-color: #3b82f6; color: #fff; }
+    button.primary:hover { background: #1d4ed8; }
+    button.success { background: var(--done-bg); border-color: var(--done); color: #6ee7b7; }
+    button.warn { background: var(--input-bg); border-color: var(--input); color: #fcd34d; }
+    button.danger { background: var(--danger-bg); border-color: var(--danger); color: #fca5a5; }
+    button.ghost { background: transparent; border-color: transparent; color: var(--muted); }
+    button.ghost:hover { color: var(--text); background: var(--surface-2); }
+
+    main { max-width: 1320px; margin: 0 auto; padding: 20px 24px 60px; }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+    .kpi {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 14px 16px; cursor: pointer;
+      transition: border-color 0.15s, transform 0.1s;
+    }
+    .kpi:hover { border-color: #3b527a; transform: translateY(-1px); }
+    .kpi .label { color: var(--muted); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; }
+    .kpi .value { font-size: 26px; font-weight: 800; margin-top: 4px; line-height: 1.1; }
+    .kpi.k-input { border-color: rgba(245, 158, 11, 0.45); }
+    .kpi.k-input .value { color: #fbbf24; }
+    .kpi.k-working .value { color: var(--working); }
+    .kpi.k-idle .value { color: var(--idle); }
+    .kpi.k-done .value { color: var(--done); }
+    .kpi.k-plan .value { color: #c4b5fd; }
+
+    .attention-box {
+      background: linear-gradient(180deg, rgba(245, 158, 11, 0.13), rgba(245, 158, 11, 0.05));
+      border: 1px solid rgba(245, 158, 11, 0.5);
+      border-radius: var(--radius); padding: 16px 18px; margin-bottom: 20px;
+    }
+    .attention-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+    .attention-header h2 { margin: 0; font-size: 15px; color: #fcd34d; }
+    .attention-item {
+      background: rgba(11, 15, 23, 0.65); border: 1px solid rgba(245, 158, 11, 0.28);
+      border-radius: 10px; padding: 12px 14px; margin-top: 10px;
+      display: flex; justify-content: space-between; align-items: flex-start; gap: 14px; flex-wrap: wrap;
+    }
+    .attention-item .reason { margin-top: 4px; color: #fde68a; font-size: 13px; }
+
+    .nav-tabs {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 12px; flex-wrap: wrap;
+      border-bottom: 1px solid var(--border); margin-bottom: 18px; padding-bottom: 10px;
+    }
+    .tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+    .tab {
+      background: transparent; border: 1px solid transparent;
+      color: var(--muted); padding: 7px 14px; border-radius: 8px;
+      font-size: 13px; font-weight: 600;
+    }
+    .tab.active { background: var(--surface-2); border-color: var(--border); color: var(--text); }
+
+    .filters { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .filter-pill {
+      padding: 5px 11px; border-radius: 999px; font-size: 12px;
+      background: var(--surface); border: 1px solid var(--border); color: var(--muted);
+    }
+    .filter-pill.active { background: #1e3a5f; border-color: var(--accent); color: #fff; }
+    input.search {
+      background: var(--surface); border: 1px solid var(--border); color: var(--text);
+      padding: 6px 12px; border-radius: 8px; font-size: 13px; min-width: 220px;
+    }
+    input.search:focus { outline: none; border-color: var(--accent); }
+
+    .task-list { display: flex; flex-direction: column; gap: 14px; }
+    .card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 16px 18px;
+    }
+    .card.status-needs_input, .card.status-draft { border-color: rgba(245, 158, 11, 0.55); }
+    .card.status-working, .card.status-in_progress { border-color: rgba(34, 197, 94, 0.45); }
+    .card.status-error { border-color: rgba(239, 68, 68, 0.55); }
+
+    .card-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+    .card-title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .card-title { font-size: 15px; font-weight: 700; margin: 0; }
+    .slug {
+      font-family: var(--mono); font-size: 11px; padding: 2px 7px; border-radius: 6px;
+      background: var(--surface-2); border: 1px solid var(--border); color: var(--muted);
+    }
+
+    .badge {
+      display: inline-flex; align-items: center; gap: 5px;
+      padding: 3px 9px; border-radius: 999px;
+      font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em;
+    }
+    .b-working, .b-in_progress { background: var(--working-bg); color: #4ade80; }
+    .b-idle, .b-pending { background: var(--idle-bg); color: #cbd5e1; }
+    .b-needs_input, .b-draft { background: var(--input-bg); color: #fbbf24; }
+    .b-reviewing, .b-approved, .b-pr_open { background: var(--review-bg); color: #c4b5fd; }
+    .b-completed, .b-merged { background: var(--done-bg); color: #34d399; }
+    .b-error, .b-blocked { background: var(--danger-bg); color: #f87171; }
+    .b-type { background: #1e293b; color: #93c5fd; }
+
+    .status-detail { margin-top: 6px; color: var(--muted); font-size: 13px; }
+    .repo-rows { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+    .repo-row {
+      background: var(--surface-2); border: 1px solid var(--border); border-radius: 9px;
+      padding: 10px 12px; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
+    }
+    .repo-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .mono { font-family: var(--mono); font-size: 12px; }
+
+    .ci-pill { padding: 2px 8px; border-radius: 6px; font-size: 11px; font-weight: 700; font-family: var(--mono); }
+    .ci-SUCCESS { background: var(--done-bg); color: #34d399; }
+    .ci-FAILURE, .ci-ERROR { background: var(--danger-bg); color: #f87171; }
+    .ci-PENDING, .ci-EXPECTED { background: var(--input-bg); color: #fbbf24; }
+    .ci-NONE { background: var(--idle-bg); color: var(--idle); }
+
+    .triage-list {
+      width: 100%; margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--border);
+      display: flex; flex-direction: column; gap: 6px;
+    }
+    .triage-item {
+      font-size: 12px; padding: 8px 10px; border-radius: 8px;
+      background: rgba(11, 15, 23, 0.55); border-left: 3px solid var(--input);
+    }
+    .triage-item.t-code_issue { border-left-color: var(--danger); }
+    .triage-item.t-fixed { border-left-color: var(--working); }
+
+    .subtask-row {
+      background: var(--surface-2); border: 1px solid var(--border); border-radius: 9px;
+      padding: 10px 12px; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
+    }
+    .stack-arrow { color: var(--accent); font-family: var(--mono); font-size: 12px; }
+
+    details.events { margin-top: 12px; border-top: 1px solid var(--border); padding-top: 8px; }
+    details.events summary { cursor: pointer; color: var(--muted); font-size: 12px; font-weight: 600; user-select: none; }
+    .event-list { margin-top: 8px; display: flex; flex-direction: column; gap: 4px; max-height: 220px; overflow-y: auto; }
+    .event-row { font-size: 12px; display: flex; gap: 10px; padding: 3px 6px; border-radius: 6px; }
+    .event-row.e-warn { background: rgba(245, 158, 11, 0.08); color: #fde68a; }
+    .event-row.e-error { background: rgba(239, 68, 68, 0.1); color: #fca5a5; }
+    .event-row.e-success { color: #86efac; }
+    .event-ts { color: var(--muted); font-family: var(--mono); flex-shrink: 0; }
+
+    table {
+      width: 100%; border-collapse: collapse; background: var(--surface);
+      border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden;
+    }
+    th, td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--border); font-size: 13px; }
+    th { background: var(--surface-2); color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; }
+    tr:last-child td { border-bottom: none; }
+
+    .empty {
+      text-align: center; padding: 40px 20px; color: var(--muted);
+      background: var(--surface); border: 1px dashed var(--border); border-radius: var(--radius);
+    }
+    .section-title {
+      margin: 22px 0 10px; font-size: 13px; font-weight: 700;
+      color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em;
+    }
+    .card-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 16px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <div class="brand-logo">df</div>
+      <div>
+        <h1>devflow Control Center</h1>
+        <div class="sub" id="workspacePath">Loading workspace...</div>
+      </div>
+    </div>
+    <div class="header-right">
+      <div class="live-pill">
+        <span class="live-dot" id="liveDot"></span>
+        <span id="liveLabel">Live</span>
+      </div>
+      <button onclick="refreshAll()">Refresh</button>
+    </div>
+  </header>
+
+  <main>
+    <div class="kpi-grid" id="kpis"></div>
+    <div id="attentionContainer"></div>
+
+    <div class="nav-tabs">
+      <div class="tabs">
+        <button class="tab active" data-view="tasks" onclick="setView('tasks')">Tasks & PRs</button>
+        <button class="tab" data-view="plans" onclick="setView('plans')">Plans & Stacks</button>
+        <button class="tab" data-view="workspace" onclick="setView('workspace')">Repos & Worktrees</button>
+        <button class="tab" data-view="integrations" onclick="setView('integrations')">Plugins & MCPs</button>
+        <button class="tab" data-view="memory" onclick="setView('memory')">Review Memory</button>
+      </div>
+      <div class="filters" id="taskFilters">
+        <button class="filter-pill active" data-filter="all" onclick="setFilter('all')">All</button>
+        <button class="filter-pill" data-filter="needs_input" onclick="setFilter('needs_input')">Needs Input</button>
+        <button class="filter-pill" data-filter="working" onclick="setFilter('working')">Working</button>
+        <button class="filter-pill" data-filter="idle" onclick="setFilter('idle')">Idle</button>
+        <button class="filter-pill" data-filter="completed" onclick="setFilter('completed')">Completed</button>
+        <input class="search" id="searchInput" type="search" placeholder="Search tasks, repos, PRs..." oninput="render()" />
+      </div>
+    </div>
+
+    <div id="content"></div>
+  </main>
+
+  <script>
+    let snapshot = null;
+    let currentView = 'tasks';
+    let currentFilter = 'all';
+
+    function esc(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+
+    function timeAgo(iso) {
+      if (!iso) return '—';
+      const diff = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
+      if (diff < 60) return `${diff}s ago`;
+      if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
+      if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
+      return `${Math.floor(diff / 86400)}d ago`;
+    }
+
+    function statusLabel(s) {
+      return ({
+        working: 'Working', idle: 'Idle', needs_input: 'Needs Input',
+        reviewing: 'Reviewing', completed: 'Completed', error: 'Error',
+        draft: 'Awaiting Approval', approved: 'Approved', in_progress: 'In Progress',
+        pending: 'Pending', pr_open: 'PR Open', merged: 'Merged', blocked: 'Blocked'
+      })[s] || s;
+    }
+
+    function setView(view) {
+      currentView = view;
+      document.querySelectorAll('.tab').forEach(el => el.classList.toggle('active', el.dataset.view === view));
+      document.getElementById('taskFilters').style.display = view === 'tasks' ? 'flex' : 'none';
+      render();
+    }
+
+    function setFilter(filter) {
+      currentFilter = filter;
+      if (currentView !== 'tasks') setView('tasks');
+      document.querySelectorAll('.filter-pill').forEach(el => el.classList.toggle('active', el.dataset.filter === filter));
+      render();
+    }
+
+    async function refreshAll() {
+      try {
+        const res = await fetch('/api/snapshot');
+        snapshot = await res.json();
+        render();
+      } catch (err) { console.error(err); }
+    }
+
+    async function ackTask(id, nextStatus) {
+      await fetch(`/api/tasks/${encodeURIComponent(id)}/status`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: nextStatus })
+      });
+      await refreshAll();
+    }
+
+    async function approvePlan(id) {
+      await fetch(`/api/plans/${encodeURIComponent(id)}/approve`, { method: 'POST' });
+      await refreshAll();
+    }
+
+    async function dismissBg(id) {
+      await fetch(`/api/bg/${encodeURIComponent(id)}/dismiss`, { method: 'POST' });
+      await refreshAll();
+    }
+
+    async function deleteTask(id) {
+      await fetch(`/api/tasks/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      await refreshAll();
+    }
+
+    async function deleteMemoryRule(repo, ruleId) {
+      const [owner, name] = repo.split('/');
+      await fetch(`/api/memory/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/${encodeURIComponent(ruleId)}`, { method: 'DELETE' });
+      await refreshAll();
+    }
+
+    function renderKpis(tasks, plans, workspace, integrations) {
+      const workingCount = tasks.filter(t => t.status === 'working' || t.status === 'reviewing').length;
+      const draftPlans = plans.filter(p => p.status === 'draft').length;
+      const inputCount = tasks.filter(t => t.status === 'needs_input' || t.status === 'error').length + draftPlans;
+      const idleCount = tasks.filter(t => t.status === 'idle').length;
+      const doneCount = tasks.filter(t => t.status === 'completed').length;
+      const mcpCount = (integrations?.mcps || []).length;
+
+      document.getElementById('kpis').innerHTML = `
+        <div class="kpi k-input" onclick="setFilter('needs_input')">
+          <div class="label">Needs My Input</div>
+          <div class="value">${inputCount}</div>
+        </div>
+        <div class="kpi k-working" onclick="setFilter('working')">
+          <div class="label">Working / Reviewing</div>
+          <div class="value">${workingCount}</div>
+        </div>
+        <div class="kpi k-idle" onclick="setFilter('idle')">
+          <div class="label">Idle / Watching</div>
+          <div class="value">${idleCount}</div>
+        </div>
+        <div class="kpi k-plan" onclick="setView('plans')">
+          <div class="label">Plans (Subtasks)</div>
+          <div class="value">${plans.length}</div>
+        </div>
+        <div class="kpi k-done" onclick="setFilter('completed')">
+          <div class="label">Completed</div>
+          <div class="value">${doneCount}</div>
+        </div>
+        <div class="kpi" onclick="setView('workspace')">
+          <div class="label">Repos / Worktrees</div>
+          <div class="value">${workspace.repos.length} <span style="font-size:15px;color:var(--muted)">/ ${workspace.worktrees.length}</span></div>
+        </div>
+        <div class="kpi" onclick="setView('integrations')">
+          <div class="label">MCP Servers</div>
+          <div class="value">${mcpCount}</div>
+        </div>
+      `;
+    }
+
+    function renderAttention(tasks, plans, bgJobs) {
+      const needAttention = tasks.filter(t => t.status === 'needs_input' || t.status === 'error');
+      const pendingPlans = plans.filter(p => p.status === 'draft');
+      const interruptedBg = (bgJobs && bgJobs.interrupted) || [];
+      const container = document.getElementById('attentionContainer');
+      if (needAttention.length === 0 && pendingPlans.length === 0 && interruptedBg.length === 0) {
+        container.innerHTML = '';
+        return;
+      }
+
+      container.innerHTML = `
+        <div class="attention-box">
+          <div class="attention-header">
+            <h2>Action Needed (${needAttention.length + pendingPlans.length + interruptedBg.length})</h2>
+            <span class="mono" style="color:#fde68a">Plan approvals & CI/task decisions</span>
+          </div>
+          ${interruptedBg.map(j => `
+            <div class="attention-item">
+              <div>
+                <div>
+                  <span class="badge b-needs_input">Interrupted BG Job</span>
+                  <strong>${esc(j.label)}</strong>
+                  <span class="slug">${esc(j.id)}</span>
+                </div>
+                <div class="reason">Previous session ended while this watcher was running. Run <span class="mono">/devflow:resume</span> in Claude Code to restart it.</div>
+              </div>
+              <div class="card-actions">
+                <button class="ghost" onclick="dismissBg('${esc(j.id)}')">Dismiss</button>
+              </div>
+            </div>
+          `).join('')}
+          ${pendingPlans.map(p => `
+            <div class="attention-item">
+              <div>
+                <div>
+                  <span class="badge b-draft">Plan Approval</span>
+                  <strong>${esc(p.title)}</strong>
+                  <span class="slug">${esc(p.id)}</span>
+                </div>
+                <div class="reason">${(p.subtasks || []).length} subtask(s) · Strategy: ${esc(p.prStrategy)} · Review and approve to start automated execution.</div>
+              </div>
+              <div class="card-actions">
+                <button class="success" onclick="approvePlan('${esc(p.id)}')">Approve Plan</button>
+                <button onclick="setView('plans')">Inspect Subtasks</button>
+              </div>
+            </div>
+          `).join('')}
+          ${needAttention.map(t => `
+            <div class="attention-item">
+              <div>
+                <div>
+                  <strong>${esc(t.title)}</strong>
+                  <span class="slug">${esc(t.id)}</span>
+                  <span class="badge b-${esc(t.status)}">${esc(statusLabel(t.status))}</span>
+                </div>
+                <div class="reason">${esc(t.needsInputReason || t.statusDetail)}</div>
+              </div>
+              <div class="card-actions">
+                <button class="warn" onclick="ackTask('${esc(t.id)}', 'idle')">Mark Idle / Acknowledge</button>
+                <button onclick="ackTask('${esc(t.id)}', 'completed')">Mark Completed</button>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      `;
+    }
+
+    function renderTasks(tasks) {
+      const q = (document.getElementById('searchInput')?.value || '').trim().toLowerCase();
+      const filtered = tasks.filter(t => {
+        if (currentFilter === 'needs_input' && t.status !== 'needs_input' && t.status !== 'error') return false;
+        if (currentFilter === 'working' && t.status !== 'working' && t.status !== 'reviewing') return false;
+        if (currentFilter === 'idle' && t.status !== 'idle') return false;
+        if (currentFilter === 'completed' && t.status !== 'completed') return false;
+        if (q) {
+          const hay = [
+            t.id, t.title, t.statusDetail, t.needsInputReason || '',
+            ...(t.repos || []).map(r => `${r.fullRepo} ${r.branch || ''} #${r.prNumber || ''}`)
+          ].join(' ').toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+
+      if (filtered.length === 0) {
+        return `<div class="empty">
+          <div style="font-size:15px;font-weight:700;color:var(--text);margin-bottom:6px">No tasks match this filter</div>
+          <div>Run <span class="mono">/devflow:plan "&lt;story&gt;"</span>, <span class="mono">/devflow:work "&lt;task&gt;"</span>, <span class="mono">/devflow:debug "&lt;bug&gt;"</span>, or <span class="mono">/devflow:review &lt;pr&gt;</span> in Claude Code.</div>
+        </div>`;
+      }
+
+      return `<div class="task-list">${filtered.map(t => `
+        <div class="card status-${esc(t.status)}">
+          <div class="card-top">
+            <div>
+              <div class="card-title-row">
+                <span class="badge b-type">${esc(t.type)}</span>
+                <span class="badge b-${esc(t.status)}">${esc(statusLabel(t.status))}</span>
+                <h3 class="card-title">${esc(t.title)}</h3>
+                <span class="slug">${esc(t.id)}</span>
+              </div>
+              <div class="status-detail">${esc(t.statusDetail)} · Updated ${esc(timeAgo(t.updatedAt))}</div>
+              ${t.needsInputReason ? `<div class="status-detail" style="color:#fcd34d;font-weight:600">Needs Input: ${esc(t.needsInputReason)}</div>` : ''}
+            </div>
+            <div class="card-actions">
+              ${t.status === 'needs_input' ? `<button class="warn" onclick="ackTask('${esc(t.id)}', 'idle')">Acknowledge</button>` : ''}
+              ${t.status !== 'completed' ? `<button onclick="ackTask('${esc(t.id)}', 'completed')">Complete</button>` : `<button class="ghost" onclick="deleteTask('${esc(t.id)}')">Dismiss</button>`}
+            </div>
+          </div>
+
+          <div class="repo-rows">
+            ${(t.repos || []).map(r => `
+              <div class="repo-row">
+                <div class="repo-meta">
+                  <strong>${esc(r.fullRepo)}</strong>
+                  ${r.branch ? `<span class="slug">${esc(r.branch)}</span>` : ''}
+                  ${r.prNumber ? (r.prUrl ? `<a class="mono" href="${esc(r.prUrl)}" target="_blank" rel="noopener">PR #${esc(r.prNumber)}</a>` : `<span class="mono">PR #${esc(r.prNumber)}</span>`) : ''}
+                  ${r.worktreePath ? `<span class="mono" style="color:var(--muted)">${esc(r.worktreePath)}</span>` : ''}
+                </div>
+                <div class="repo-meta">
+                  ${r.ciState ? `<span class="ci-pill ci-${esc(r.ciState)}">CI: ${esc(r.ciState)}</span>` : ''}
+                  ${r.reviewDecision ? `<span class="slug">${esc(r.reviewDecision)}</span>` : ''}
+                  ${typeof r.unresolvedThreads === 'number' ? `<span class="slug">Threads: ${esc(r.unresolvedThreads)}</span>` : ''}
+                </div>
+                ${(r.ciTriage && r.ciTriage.length > 0) ? `
+                  <div class="triage-list">
+                    ${r.ciTriage.map(c => `
+                      <div class="triage-item t-${esc(c.classification)} ${c.actionTaken === 'fixed' ? 't-fixed' : ''}">
+                        <div>
+                          <strong>CI Triage — ${esc(c.checkName)}</strong>
+                          <span class="slug">${esc(c.classification)}</span>
+                          <span class="slug">${esc(c.actionTaken)}</span>
+                          ${c.url ? `<a href="${esc(c.url)}" target="_blank" rel="noopener" style="margin-left:6px">View Run</a>` : ''}
+                        </div>
+                        <div style="margin-top:3px;color:var(--text)">${esc(c.summary)}</div>
+                      </div>
+                    `).join('')}
+                  </div>
+                ` : ''}
+              </div>
+            `).join('')}
+          </div>
+
+          ${(t.events && t.events.length > 0) ? `
+            <details class="events">
+              <summary>Activity log (${t.events.length} event${t.events.length === 1 ? '' : 's'})</summary>
+              <div class="event-list">
+                ${[...t.events].reverse().map(ev => `
+                  <div class="event-row e-${esc(ev.level || 'info')}">
+                    <span class="event-ts">${esc(timeAgo(ev.ts))}</span>
+                    <span>${ev.repo ? `[${esc(ev.repo)}] ` : ''}${esc(ev.message)}</span>
+                  </div>
+                `).join('')}
+              </div>
+            </details>
+          ` : ''}
+        </div>
+      `).join('')}</div>`;
+    }
+
+    function renderPlans(plans) {
+      if (!plans || plans.length === 0) {
+        return `<div class="empty">
+          <div style="font-size:15px;font-weight:700;color:var(--text);margin-bottom:6px">No plans created yet</div>
+          <div>Run <span class="mono">/devflow:plan "&lt;story, feature, or new project&gt;"</span> to brainstorm, divide into internal subtasks, and build stacked PRs after approval.</div>
+        </div>`;
+      }
+
+      return `<div class="task-list">${plans.map(p => {
+        const done = (p.subtasks || []).filter(s => s.status === 'merged' || s.status === 'completed').length;
+        const total = (p.subtasks || []).length;
+        return `
+          <div class="card status-${esc(p.status)}">
+            <div class="card-top">
+              <div>
+                <div class="card-title-row">
+                  <span class="badge b-${esc(p.status)}">${esc(statusLabel(p.status))}</span>
+                  <span class="badge b-type">PR Strategy: ${esc(p.prStrategy)}</span>
+                  <h3 class="card-title">${esc(p.title)}</h3>
+                  <span class="slug">${esc(p.id)}</span>
+                </div>
+                <div class="status-detail">${done}/${total} subtasks complete · Updated ${esc(timeAgo(p.updatedAt))}</div>
+              </div>
+              <div class="card-actions">
+                ${p.status === 'draft' ? `<button class="success" onclick="approvePlan('${esc(p.id)}')">Approve Plan</button>` : ''}
+              </div>
+            </div>
+            <div class="repo-rows">
+              ${(p.subtasks || []).map(st => `
+                <div class="subtask-row">
+                  <div class="repo-meta">
+                    <span class="slug">${esc(st.id)}</span>
+                    <span class="badge b-${esc(st.status)}">${esc(statusLabel(st.status))}</span>
+                    <strong>${esc(st.title)}</strong>
+                    <span class="mono" style="color:var(--muted)">${esc(st.repo)}</span>
+                  </div>
+                  <div class="repo-meta">
+                    ${st.baseBranch ? `<span class="stack-arrow">${esc(st.baseBranch)} ← ${esc(st.branch || 'pending')}</span>` : ''}
+                    ${st.dependsOn && st.dependsOn.length ? `<span class="slug">depends: ${esc(st.dependsOn.join(', '))}</span>` : ''}
+                    ${st.prNumber ? (st.prUrl ? `<a class="mono" href="${esc(st.prUrl)}" target="_blank" rel="noopener">PR #${esc(st.prNumber)}</a>` : `<span class="mono">PR #${esc(st.prNumber)}</span>`) : ''}
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        `;
+      }).join('')}</div>`;
+    }
+
+    function renderWorkspace(workspace) {
+      const wtHtml = workspace.worktrees.length === 0
+        ? `<div class="empty">No active worktrees inside <span class="mono">./devflow/worktrees/</span>.</div>`
+        : `<table><thead><tr><th>Task</th><th>Repository</th><th>Base ← Branch</th><th>PR</th><th>Path</th></tr></thead><tbody>
+            ${workspace.worktrees.map(w => `
+              <tr>
+                <td class="mono">${esc(w.taskSlug)}</td>
+                <td><strong>${esc(w.fullRepo)}</strong></td>
+                <td class="mono">${esc(w.baseBranch)} ← ${esc(w.branch)}</td>
+                <td>${w.prNumber ? (w.prUrl ? `<a href="${esc(w.prUrl)}" target="_blank" rel="noopener">#${esc(w.prNumber)}</a>` : `#${esc(w.prNumber)}`) : '—'}</td>
+                <td class="mono" style="color:var(--muted)">${esc(w.relativePath)}</td>
+              </tr>
+            `).join('')}
+          </tbody></table>`;
+
+      const reposHtml = workspace.repos.length === 0
+        ? `<div class="empty">No repositories cloned yet. Run <span class="mono">/devflow:setup</span>.</div>`
+        : `<table><thead><tr><th>Repository</th><th>Default Branch</th><th>Language</th><th>Read-Only Path</th><th>Synced</th></tr></thead><tbody>
+            ${workspace.repos.map(r => `
+              <tr>
+                <td><a href="${esc(r.url)}" target="_blank" rel="noopener"><strong>${esc(r.fullRepo)}</strong></a></td>
+                <td class="mono">${esc(r.defaultBranch)}</td>
+                <td>${esc(r.primaryLanguage || '—')}</td>
+                <td class="mono" style="color:var(--muted)">${esc(r.relativePath)}</td>
+                <td style="color:var(--muted)">${esc(timeAgo(r.lastSyncedAt))}</td>
+              </tr>
+            `).join('')}
+          </tbody></table>`;
+
+      return `<div class="section-title">Active Worktrees (./devflow/worktrees/)</div>${wtHtml}
+              <div class="section-title">Read-Only Base Repositories (./devflow/repos/)</div>${reposHtml}`;
+    }
+
+    function renderIntegrations(integrations) {
+      const plugins = integrations?.plugins || [];
+      const mcps = integrations?.mcps || [];
+      const hasSuperpowers = integrations?.superpowers?.installed;
+
+      return `
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-title-row" style="margin-bottom:10px">
+              <h3 class="card-title">Companion Plugins</h3>
+              <span class="badge ${hasSuperpowers ? 'b-completed' : 'b-idle'}">Superpowers: ${hasSuperpowers ? 'Detected' : 'Not Detected'}</span>
+            </div>
+            ${plugins.length === 0
+              ? `<div class="status-detail">No companion plugins detected in Claude config. Install Superpowers via <span class="mono">/plugin install superpowers@claude-plugins-official</span> for enhanced debugging & planning.</div>`
+              : `<table><thead><tr><th>Plugin</th><th>Source</th></tr></thead><tbody>
+                  ${plugins.map(p => `<tr><td><strong>${esc(p.name)}</strong></td><td class="mono" style="color:var(--muted)">${esc(p.source)}</td></tr>`).join('')}
+                </tbody></table>`
+            }
+          </div>
+          <div class="card">
+            <div class="card-title-row" style="margin-bottom:10px">
+              <h3 class="card-title">Configured MCP Servers</h3>
+              <span class="slug">${mcps.length} found</span>
+            </div>
+            ${mcps.length === 0
+              ? `<div class="status-detail">No MCP servers found in <span class="mono">~/.claude.json</span> or <span class="mono">.mcp.json</span>.</div>`
+              : `<table><thead><tr><th>Server</th><th>Category</th><th>Transport</th><th>Scope</th></tr></thead><tbody>
+                  ${mcps.map(m => `<tr><td><strong>${esc(m.name)}</strong></td><td><span class="slug">${esc(m.category)}</span></td><td class="mono">${esc(m.transport)}</td><td class="mono" style="color:var(--muted)">${esc(m.scope)}</td></tr>`).join('')}
+                </tbody></table>`
+            }
+          </div>
+        </div>
+      `;
+    }
+
+    function renderMemory(memory) {
+      const allRules = [];
+      for (const m of memory) for (const r of (m.rules || [])) allRules.push({ repo: m.repo, ...r });
+      if (allRules.length === 0) {
+        return `<div class="empty">No review memory rules learned yet.</div>`;
+      }
+      return `<table><thead><tr><th>Repo</th><th>Pattern</th><th>Scope</th><th>Signal</th><th>Reason</th><th>Action</th></tr></thead><tbody>
+        ${allRules.map(r => `<tr>
+          <td><strong>${esc(r.repo)}</strong></td>
+          <td class="mono">${esc(r.pattern)}</td>
+          <td class="mono" style="color:var(--muted)">${esc(r.fileGlob)}</td>
+          <td><span class="slug">${esc(r.signal)}</span></td>
+          <td>${esc(r.reason)}</td>
+          <td><button class="danger" onclick="deleteMemoryRule('${esc(r.repo)}', '${esc(r.id)}')">Remove</button></td>
+        </tr>`).join('')}
+      </tbody></table>`;
+    }
+
+    function render() {
+      if (!snapshot) return;
+      document.getElementById('workspacePath').textContent = snapshot.workspace.workspaceRoot;
+      const tasks = snapshot.state.tasks || [];
+      const plans = snapshot.plans || [];
+      renderKpis(tasks, plans, snapshot.workspace, snapshot.integrations);
+      renderAttention(tasks, plans, snapshot.bgJobs);
+
+      const content = document.getElementById('content');
+      if (currentView === 'tasks') content.innerHTML = renderTasks(tasks);
+      else if (currentView === 'plans') content.innerHTML = renderPlans(plans);
+      else if (currentView === 'workspace') content.innerHTML = renderWorkspace(snapshot.workspace);
+      else if (currentView === 'integrations') content.innerHTML = renderIntegrations(snapshot.integrations);
+      else content.innerHTML = renderMemory(snapshot.memory || []);
+    }
+
+    function connectStream() {
+      const dot = document.getElementById('liveDot');
+      const label = document.getElementById('liveLabel');
+      const es = new EventSource('/api/stream');
+      es.onopen = () => { dot.classList.remove('offline'); label.textContent = 'Live'; };
+      es.onmessage = (ev) => { try { snapshot = JSON.parse(ev.data); render(); } catch {} };
+      es.onerror = () => { dot.classList.add('offline'); label.textContent = 'Reconnecting...'; };
+    }
+
+    refreshAll();
+    connectStream();
+  </script>
+</body>
+</html>

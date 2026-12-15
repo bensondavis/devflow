@@ -1,0 +1,23 @@
+---
+name: help
+description: Show all available /devflow commands and plain-English usage examples.
+---
+
+Display a concise, user-friendly command reference (do not run shell commands):
+
+| Command | What it does |
+| :--- | :--- |
+| `/devflow:setup` | One-step onboarding: checks GitHub/org auth, detects Superpowers & MCP servers, creates `./devflow/`, and clones repos/orgs. |
+| `/devflow:plan "<story>"` | **Plan Mode**: uses MCPs + Superpowers to plan a story or new project, divides into internal subtasks (no Jira subtasks), waits for your approval, then executes step-by-step with stacked PRs. |
+| `/devflow:work "<task>"` | Direct execution: finds affected repos read-only, pulls latest `main`, creates isolated worktrees in `./devflow/worktrees/`, opens PR(s), triages CI/E2E failures, fixes comments, and merges on approval. |
+| `/devflow:debug "<bug>"` | **Superpowers + MCP Debugging**: pulls logs/context from Datadog, Slack, and local product MCPs, runs `superpowers:systematic-debugging` under the hood, and fixes inside an isolated worktree. |
+| `/devflow:review <pr-url>` | Diff-first high-effort PR review (E2E impact, tests, bugs) using adaptive memory + MCP context, monitoring commits/replies/reactions until approval. |
+| `/devflow:ui` | Opens the live Web Control Center (`http://127.0.0.1:4319`). |
+| `/devflow:tui` | Displays the live Terminal UI snapshot and command to launch the full-screen interactive TUI. |
+| `/devflow:add [links]` | Adds and clones more repos or orgs into `./devflow/repos/`. |
+| `/devflow:resume [all\|dismiss]` | Restart interrupted background PR watchers/plans from a previous closed session (and clean up worktrees for PRs merged while offline). |
+| `/devflow:status [--json]` | Instant, deterministic, zero-AI script status report (runs directly via hook without calling the LLM). |
+| `/devflow:sync` | Pulls latest `main` across all read-only base clones in `./devflow/repos/`. |
+| `/devflow:cleanup [task]` | Removes finished worktrees from `./devflow/worktrees/` and deletes merged branches. |
+| `/devflow:update` | Pull latest plugin update from GitHub or enable marketplace auto-update. |
+| `/devflow:memory` | View or remove learned PR review memory rules. |

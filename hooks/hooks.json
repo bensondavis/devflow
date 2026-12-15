@@ -1,0 +1,36 @@
+{
+  "description": "Enforce strict read-only protection on ./devflow/repos/, surface workspace status on session start, and execute deterministic zero-AI slash commands like /devflow:status directly via script.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/run-node.sh\" --hook-mode=session-start \"${CLAUDE_PLUGIN_ROOT}/scripts/session-init.ts\""
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/prompt-router.sh\""
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/run-node.sh\" --hook-mode=guard \"${CLAUDE_PLUGIN_ROOT}/scripts/guard-repos.ts\""
+          }
+        ]
+      }
+    ]
+  }
+}
