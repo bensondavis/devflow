@@ -57,7 +57,7 @@ export function loadBgRegistry(baseDir?: string): BgRegistry {
   if (!fs.existsSync(filePath)) {
     return {
       version: 1,
-      autoResume: false,
+      autoResume: true,
       updatedAt: new Date().toISOString(),
       jobs: [],
     };
@@ -66,14 +66,14 @@ export function loadBgRegistry(baseDir?: string): BgRegistry {
     const raw = JSON.parse(fs.readFileSync(filePath, 'utf8')) as Partial<BgRegistry>;
     return {
       version: 1,
-      autoResume: Boolean(raw.autoResume),
+      autoResume: typeof raw.autoResume === 'boolean' ? raw.autoResume : true,
       updatedAt: raw.updatedAt ?? new Date().toISOString(),
       jobs: Array.isArray(raw.jobs) ? raw.jobs : [],
     };
   } catch {
     return {
       version: 1,
-      autoResume: false,
+      autoResume: true,
       updatedAt: new Date().toISOString(),
       jobs: [],
     };
@@ -269,8 +269,16 @@ export function reconcileBgJobs(baseDir?: string, pluginRoot?: string): {
     saveBgRegistry(reg, baseDir);
   }
 
+  const envAutoResume = process.env.DEVFLOW_AUTO_RESUME?.toLowerCase();
+  const autoResume =
+    envAutoResume === '0' || envAutoResume === 'false'
+      ? false
+      : envAutoResume === '1' || envAutoResume === 'true'
+        ? true
+        : reg.autoResume;
+
   return {
-    autoResume: reg.autoResume || process.env.DEVFLOW_AUTO_RESUME === '1',
+    autoResume,
     running: reg.jobs.filter((j) => j.status === 'running'),
     interrupted: reg.jobs.filter((j) => j.status === 'interrupted'),
   };
