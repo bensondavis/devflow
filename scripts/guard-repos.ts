@@ -16,6 +16,8 @@ const ALLOWED_PLUGIN_SCRIPTS = [
   'memory.ts',
   'threads.ts',
   'watch-pr.ts',
+  'housekeep.ts',
+  'auto-review.ts',
   'ci.ts',
   'state.ts',
   'ui-server.ts',

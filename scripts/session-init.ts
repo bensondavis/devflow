@@ -2,7 +2,8 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { reconcileBgJobs } from './bg.ts';
+import { loadAutoReviewConfig } from './auto-review.ts';
+import { loadBgRegistry, reconcileBgJobs } from './bg.ts';
 import { discoverIntegrations } from './integrations.ts';
 import { recordSessionMeta, syncSessionMetrics } from './metrics.ts';
 import { loadAllPlans } from './plans.ts';
@@ -88,26 +89,56 @@ function main(): void {
     }
 
     const bg = reconcileBgJobs(wsPaths.workspaceRoot, pluginRoot);
+    const fullReg = loadBgRegistry(wsPaths.workspaceRoot);
     const restartedDaemons: string[] = [];
     const remainingInterrupted = [];
 
+    const housekeepRunning = bg.running.some((j) => j.kind === 'housekeeper');
+    const housekeepDismissed = fullReg.jobs.some((j) => j.id === 'housekeeper' && j.status === 'dismissed');
+    let housekeepHandled = false;
+
+    const startDaemon = (scriptName: string, extraArgs: string[]): boolean => {
+      try {
+        const child = spawn(
+          'bash',
+          [path.join(scriptDir, 'run-node.sh'), path.join(scriptDir, scriptName), ...extraArgs],
+          { detached: true, stdio: 'ignore', cwd }
+        );
+        child.unref();
+        return true;
+      } catch {
+        return false;
+      }
+    };
+
     for (const job of bg.interrupted) {
       if (job.kind === 'ui-server' && (job.autoRestart || bg.autoResume)) {
-        try {
-          const child = spawn(
-            'bash',
-            [path.join(scriptDir, 'run-node.sh'), path.join(scriptDir, 'ui-server.ts'), 'start'],
-            { detached: true, stdio: 'ignore', cwd }
-          );
-          child.unref();
+        if (startDaemon('ui-server.ts', ['start'])) {
           restartedDaemons.push(job.label);
           continue;
-        } catch {
-          // fall through to manual prompt
+        }
+      }
+      if (job.kind === 'housekeeper' && (job.autoRestart || bg.autoResume)) {
+        if (startDaemon('housekeep.ts', ['start'])) {
+          housekeepHandled = true;
+          restartedDaemons.push(job.label);
+          continue;
         }
       }
       remainingInterrupted.push(job);
     }
+
+    if (!housekeepRunning && !housekeepDismissed && !housekeepHandled) {
+      if (startDaemon('housekeep.ts', ['start'])) {
+        restartedDaemons.push('Housekeeping daemon (every 10m)');
+      }
+    }
+
+    const autoReviewCfg = loadAutoReviewConfig(wsPaths.workspaceRoot);
+    const autoReviewTag =
+      autoReviewCfg.enabled && autoReviewCfg.channels.length > 0
+        ? ` | auto-review (${autoReviewCfg.platform}): ${autoReviewCfg.channels.map((c) => `#${c.name}`).join(', ')}`
+        : '';
 
     const alerts = needsInput > 0 ? ` | ${needsInput} need(s) your input` : '';
     const bgTag =
@@ -116,7 +147,7 @@ function main(): void {
         : '';
 
     const summaryLine =
-      `devflow active (./devflow/): ${repoCount} repo(s), ${wtCount} worktree(s), ${working} active${alerts}${bgTag} | ${spTag} | ${mcpTag}. ` +
+      `devflow active (./devflow/): ${repoCount} repo(s), ${wtCount} worktree(s), ${working} active${alerts}${bgTag}${autoReviewTag} | ${spTag} | ${mcpTag}. ` +
       `Use /devflow:status, /devflow:ui, or /devflow:tui. (./devflow/repos/ is strictly read-only.)`;
 
     let recoveryInstruction = '';

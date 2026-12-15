@@ -6,7 +6,7 @@ import { loadAllPlans } from './plans.ts';
 import { loadState } from './state.ts';
 import { getWorkspacePaths, initWorkspace } from './workspace.ts';
 
-export type BgJobKind = 'pr-author-watch' | 'pr-reviewer-watch' | 'ui-server' | 'plan-exec';
+export type BgJobKind = 'pr-author-watch' | 'pr-reviewer-watch' | 'ui-server' | 'plan-exec' | 'housekeeper';
 export type BgJobStatus = 'running' | 'interrupted' | 'completed' | 'dismissed';
 
 export interface BgJobEntry {
@@ -173,6 +173,33 @@ export function reconcileBgJobs(baseDir?: string, pluginRoot?: string): {
   if (fs.existsSync(paths.configPath)) {
     const workspace = initWorkspace(baseDir);
     const state = loadState(baseDir);
+
+    // Mark existing PR watcher jobs as completed if state.json already records their PR as MERGED/CLOSED
+    for (const job of reg.jobs) {
+      if (
+        (job.kind === 'pr-author-watch' || job.kind === 'pr-reviewer-watch') &&
+        job.status === 'interrupted' &&
+        job.repo &&
+        job.prNumber
+      ) {
+        const matchedTask = state.tasks.find(
+          (t) =>
+            (!job.taskId || t.id === job.taskId) &&
+            t.repos.some(
+              (r) =>
+                r.fullRepo.toLowerCase() === job.repo!.toLowerCase() &&
+                r.prNumber === job.prNumber &&
+                (r.prState === 'MERGED' || r.prState === 'CLOSED')
+            )
+        );
+        if (matchedTask) {
+          job.status = 'completed';
+          delete job.pid;
+          job.updatedAt = now;
+          dirty = true;
+        }
+      }
+    }
 
     const hasJobForPr = (fullRepo: string, prNumber: number): BgJobEntry | undefined =>
       reg.jobs.find(

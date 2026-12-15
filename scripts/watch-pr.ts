@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { finishBgJob, heartbeatBgJob, registerBgJob } from './bg.ts';
 import { execGh, getCurrentUser, ghGraphql, parseArgs, resolvePrContext } from './gh.ts';
-import { upsertTask } from './state.ts';
+import { loadState, upsertTask } from './state.ts';
 import {
   mapRawThreads,
   REVIEW_THREADS_SELECTION,
@@ -246,16 +246,34 @@ async function main(): Promise<void> {
     unresolvedCount: number,
     eventMessage?: string,
     level: 'info' | 'warn' | 'error' | 'success' = 'info',
-    markCompleted = false
+    markCompletedIfAllMerged = false
   ): void => {
     if (!taskId) return;
     try {
       const ciState = snap.commits?.nodes?.[0]?.commit.statusCheckRollup?.state ?? 'NONE';
+      let nextStatus: 'completed' | 'idle' | undefined;
+      let nextDetail = eventMessage;
+      if (markCompletedIfAllMerged) {
+        const currentTask = loadState().tasks.find((t) => t.id === taskId);
+        const siblingOpen = (currentTask?.repos ?? []).some(
+          (r) =>
+            r.fullRepo.toLowerCase() !== ctx.fullRepo.toLowerCase() &&
+            Boolean(r.prNumber) &&
+            r.prState !== 'MERGED' &&
+            r.prState !== 'CLOSED'
+        );
+        if (siblingOpen) {
+          nextStatus = 'idle';
+          nextDetail = `${eventMessage ?? `PR #${ctx.number} merged`} — waiting on remaining PR(s)`;
+        } else {
+          nextStatus = 'completed';
+        }
+      }
       upsertTask({
         id: taskId,
         type: mode === 'reviewer' ? 'review' : 'work',
-        ...(markCompleted ? { status: 'completed' } : {}),
-        ...(eventMessage ? { statusDetail: eventMessage } : {}),
+        ...(nextStatus ? { status: nextStatus } : {}),
+        ...(nextDetail ? { statusDetail: nextDetail } : {}),
         repoUpdate: {
           fullRepo: ctx.fullRepo,
           prNumber: ctx.number,

@@ -36,6 +36,8 @@ For each job in `interrupted` (filtered by `<job-id>` if a specific ID was given
   2. Handle events using the exact rules in `/devflow:work` (for `author` mode—`watch-pr.ts` deterministically squash-merges and deletes the worktree when `APPROVED_AND_GREEN` fires unless `--no-merge` is set, and cleans up on `PR_MERGED`) or `/devflow:review` (for `reviewer` mode).
 - **`ui-server`**:
   Run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run-node.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/ui-server.ts" start`.
+- **`housekeeper`**:
+  Run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run-node.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/housekeep.ts" start`.
 - **`plan-exec`**:
   Continue executing runnable subtasks via `/devflow:plan run <taskId>`.
 
