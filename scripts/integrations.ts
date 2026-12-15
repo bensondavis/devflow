@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from './gh.ts';
+import { getWorkspacePaths } from './workspace.ts';
 
 export type McpCategory =
   | 'observability'
@@ -198,7 +199,7 @@ function discoverMcpsFromFiles(cwd: string): Map<string, DiscoveredMcpServer> {
     extractMcpServersObj(cwdMcp.mcpServers ?? cwdMcp, 'project (.mcp.json)', map);
   }
 
-  const reposDir = path.join(cwd, 'devflow', 'repos');
+  const reposDir = getWorkspacePaths(undefined, cwd).reposDir;
   if (fs.existsSync(reposDir)) {
     try {
       for (const org of fs.readdirSync(reposDir, { withFileTypes: true })) {

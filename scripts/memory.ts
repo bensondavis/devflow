@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { parseArgs } from './gh.ts';
+import { getWorkspacePaths } from './workspace.ts';
 
 export type ExclusionSignal = 'wont_do_reply' | 'thumbs_down' | 'confused' | 'dismissed';
 
@@ -34,9 +35,8 @@ export interface RepoMemory {
 
 function resolveMemoryRoot(overrideDir?: string): string {
   if (overrideDir) return path.resolve(overrideDir);
-  const localWorkspaceMemory = path.join(process.cwd(), 'devflow', 'memory');
-  const localWorkspaceConfig = path.join(process.cwd(), 'devflow', 'workspace.json');
-  if (fs.existsSync(localWorkspaceMemory) || fs.existsSync(localWorkspaceConfig)) return localWorkspaceMemory;
+  const paths = getWorkspacePaths();
+  if (fs.existsSync(paths.memoryDir) || fs.existsSync(paths.configPath)) return paths.memoryDir;
   return path.join(os.homedir(), '.claude', 'devflow-memory');
 }
 

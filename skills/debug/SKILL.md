@@ -38,4 +38,4 @@ Actively use connected `mcp__*` tools discovered in Step 1 before guessing:
 3. If the user wants the fix implemented (or passed `--fix-pr`):
    - Run `worktrees.ts create --task "debug-<short-slug>" --repos "<AFFECTED_REPOS>"` (pulls latest `main` first).
    - Inside `<WT_DIR>`, invoke `superpowers:test-driven-development` (if installed) to write a failing reproduction test first, then apply the minimal root-cause fix and run `superpowers:verification-before-completion` (if installed).
-   - Open the PR from `<WT_DIR>`, attach to `worktrees.ts` & `state.ts`, and start the `watch-pr.ts` loop (with smart CI/E2E triage) until merged!
+   - Open the PR automatically via `worktrees.ts open-pr --task "debug-<short-slug>" --repo "<REPO>" --title "<PR_TITLE>" --body "<ROOT_CAUSE_SUMMARY>"` and start the `watch-pr.ts` loop (with smart CI/E2E triage) until merged!

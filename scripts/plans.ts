@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from './gh.ts';
 import { upsertTask } from './state.ts';
+import { getWorkspacePaths } from './workspace.ts';
 
 export type PlanStatus = 'draft' | 'approved' | 'in_progress' | 'completed' | 'cancelled';
 export type SubtaskStatus =
@@ -44,8 +45,7 @@ export interface DevflowPlan {
 }
 
 export function getPlansDir(baseDir?: string): string {
-  const root = baseDir ? path.resolve(baseDir) : path.join(process.cwd(), 'devflow');
-  return path.join(root, 'plans');
+  return getWorkspacePaths(baseDir).plansDir;
 }
 
 function slugify(raw: string): string {

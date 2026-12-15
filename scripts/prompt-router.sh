@@ -17,36 +17,39 @@ if [[ "$INPUT" =~ \"prompt\"[[:space:]]*:[[:space:]]*\"[[:space:]]*/devflow:tui(
 
   # Always record active session metadata so [c] in TUI can resume this session
   PARSED="$(printf '%s' "$INPUT" | bash "${SCRIPT_DIR}/run-node.sh" -e '
-    const fs = require("fs");
-    const path = require("path");
-    const os = require("os");
-    let data = {};
-    try { data = JSON.parse(fs.readFileSync(0, "utf8")); } catch {}
-    const sessionId = data.session_id || "";
-    const transcriptPath = data.transcript_path || "";
-    const cwd = data.cwd || process.cwd();
-    const prompt = String(data.prompt || "").trim();
-    const m = prompt.match(/^\/devflow:tui(?:\s+([a-zA-Z0-9_-]+))?/);
-    const view = m && m[1] ? m[1] : "projects";
-    const meta = { sessionId, transcriptPath, cwd, updatedAt: new Date().toISOString() };
-    if (sessionId) {
-      try {
-        const g = path.join(os.homedir(), ".claude", "devflow-last-session.json");
-        fs.mkdirSync(path.dirname(g), { recursive: true });
-        fs.writeFileSync(g, JSON.stringify(meta, null, 2) + "\n");
-      } catch {}
-      try {
-        const wsDir = path.join(cwd, "devflow");
-        if (fs.existsSync(wsDir)) {
-          fs.writeFileSync(path.join(wsDir, "session.json"), JSON.stringify(meta, null, 2) + "\n");
-        }
-      } catch {}
-    }
-    if (process.env.DEVFLOW_WRAPPER === "1" && process.env.DEVFLOW_HANDOFF_FILE) {
-      fs.writeFileSync(process.env.DEVFLOW_HANDOFF_FILE, JSON.stringify({ action: "tui", sessionId, view, cwd }));
-    }
-    process.stdout.write(JSON.stringify({ sessionId, view, wrapped: process.env.DEVFLOW_WRAPPER === "1" }));
-  ' 2>/dev/null || true)"
+    (async () => {
+      const fs = require("fs");
+      const path = require("path");
+      const os = require("os");
+      let data = {};
+      try { data = JSON.parse(fs.readFileSync(0, "utf8")); } catch {}
+      const sessionId = data.session_id || "";
+      const transcriptPath = data.transcript_path || "";
+      const cwd = data.cwd || process.cwd();
+      const prompt = String(data.prompt || "").trim();
+      const m = prompt.match(/^\/devflow:tui(?:\s+([a-zA-Z0-9_-]+))?/);
+      const view = m && m[1] ? m[1] : "projects";
+      const meta = { sessionId, transcriptPath, cwd, updatedAt: new Date().toISOString() };
+      if (sessionId) {
+        try {
+          const g = path.join(os.homedir(), ".claude", "devflow-last-session.json");
+          fs.mkdirSync(path.dirname(g), { recursive: true });
+          fs.writeFileSync(g, JSON.stringify(meta, null, 2) + "\n");
+        } catch {}
+        try {
+          const { resolveDevflowRoot } = await import(path.join(process.argv[1], "workspace.ts"));
+          const wsDir = resolveDevflowRoot(undefined, cwd);
+          if (fs.existsSync(wsDir)) {
+            fs.writeFileSync(path.join(wsDir, "session.json"), JSON.stringify(meta, null, 2) + "\n");
+          }
+        } catch {}
+      }
+      if (process.env.DEVFLOW_WRAPPER === "1" && process.env.DEVFLOW_HANDOFF_FILE) {
+        fs.writeFileSync(process.env.DEVFLOW_HANDOFF_FILE, JSON.stringify({ action: "tui", sessionId, view, cwd }));
+      }
+      process.stdout.write(JSON.stringify({ sessionId, view, wrapped: process.env.DEVFLOW_WRAPPER === "1" }));
+    })();
+  ' "${SCRIPT_DIR}" 2>/dev/null || true)"
 
   if [[ "${DEVFLOW_WRAPPER:-}" == "1" && -n "${DEVFLOW_HANDOFF_FILE:-}" && -f "${DEVFLOW_HANDOFF_FILE:-}" ]]; then
     # Locate ancestor claude process and yield the terminal to devflow-cli.sh

@@ -6,6 +6,7 @@ import { reconcileBgJobs } from './bg.ts';
 import { discoverIntegrations } from './integrations.ts';
 import { recordSessionMeta, syncSessionMetrics } from './metrics.ts';
 import { loadAllPlans } from './plans.ts';
+import { getWorkspacePaths } from './workspace.ts';
 
 interface WorkspaceSummary {
   repos?: Array<{ fullRepo: string }>;
@@ -55,7 +56,8 @@ function main(): void {
       ? `MCPs (${integrations.mcps.length}): ${integrations.mcps.map((m) => m.name).slice(0, 6).join(', ')}`
       : 'MCPs: none';
 
-  const configPath = path.join(cwd, 'devflow', 'workspace.json');
+  const wsPaths = getWorkspacePaths(undefined, cwd);
+  const configPath = wsPaths.configPath;
   if (!fs.existsSync(configPath)) {
     const msg = `devflow plugin ready (${spTag} | ${mcpTag}). Run /devflow:setup to initialize your workspace, or /devflow:plan to start in plan mode.`;
     process.stdout.write(
@@ -73,19 +75,19 @@ function main(): void {
     const data = JSON.parse(fs.readFileSync(configPath, 'utf8')) as WorkspaceSummary;
     const repoCount = data.repos?.length ?? 0;
     const wtCount = data.worktrees?.length ?? 0;
-    const plans = loadAllPlans();
+    const plans = loadAllPlans(wsPaths.workspaceRoot);
     const draftPlans = plans.filter((p) => p.status === 'draft').length;
 
     let needsInput = draftPlans;
     let working = 0;
-    const statePath = path.join(cwd, 'devflow', 'state.json');
+    const statePath = path.join(wsPaths.workspaceRoot, 'state.json');
     if (fs.existsSync(statePath)) {
       const state = JSON.parse(fs.readFileSync(statePath, 'utf8')) as StateSummary;
       needsInput += (state.tasks ?? []).filter((t) => t.status === 'needs_input' || t.status === 'error').length;
       working = (state.tasks ?? []).filter((t) => t.status === 'working' || t.status === 'reviewing').length;
     }
 
-    const bg = reconcileBgJobs(undefined, pluginRoot);
+    const bg = reconcileBgJobs(wsPaths.workspaceRoot, pluginRoot);
     const restartedDaemons: string[] = [];
     const remainingInterrupted = [];
 

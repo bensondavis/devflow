@@ -72,14 +72,11 @@ Run Plan Mode for: `$ARGUMENTS`
    - Mark subtask `working` via `plans.ts update-subtask` and update `state.ts`.
    - Implement the subtask inside `<WT_DIR>` (invoke `superpowers:test-driven-development` and `superpowers:verification-before-completion` if Superpowers is installed).
    - Run verification steps, typecheck, linter, unit tests, and E2E tests inside `<WT_DIR>`.
-   - Commit, push, and open the PR targeting the right base branch (for stacked PRs, pass `--base "<PARENT_BRANCH>"` and include a stack table in the PR body showing the stack order):
+   - Commit, push, and open the PR automatically targeting the right base branch (for stacked PRs, pass `--base "<PARENT_BRANCH>"` and include a stack table in the PR body showing the stack order):
      ```bash
-     git -C "<WT_DIR>" add -A
-     git -C "<WT_DIR>" commit -m "<conventional commit>"
-     git -C "<WT_DIR>" push -u origin HEAD
-     (cd "<WT_DIR>" && gh pr create --base "<BASE_BRANCH>" --fill)
+     bash "${CLAUDE_PLUGIN_ROOT}/scripts/run-node.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/worktrees.ts" open-pr --task "<plan-id>-<st-id>" --repo "<REPO>" --base "<BASE_BRANCH>" --title "<PR_TITLE>" --body "<PR_BODY>"
      ```
-   - Record the PR on `plans.ts update-subtask --status pr_open`, `worktrees.ts attach-pr`, and `state.ts`.
+   - Record the PR on `plans.ts update-subtask --status pr_open`.
    - Start `watch-pr.ts --mode author --pr <PR_NUM> --repo "<REPO>" --cwd "<WT_DIR>" --task "<plan-id>"` via `Monitor` to handle review comments, smart CI/E2E triage (fixing code issues vs. skipping & notifying on env/GitHub issues), and merging.
    - **Stack Maintenance on Parent Merge**: When a parent stacked PR merges into `main`, automatically restack and retarget its child PR(s) onto `main`:
      ```bash

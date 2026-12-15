@@ -215,9 +215,9 @@ export function recordSessionMeta(meta: Partial<ActiveSessionMeta>, baseDir?: st
   }
 
   try {
-    const paths = getWorkspacePaths(baseDir);
+    const paths = getWorkspacePaths(baseDir, payload.cwd);
     if (fs.existsSync(paths.workspaceRoot)) {
-      fs.writeFileSync(getSessionMetaPath(baseDir), `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
+      fs.writeFileSync(getSessionMetaPath(paths.workspaceRoot), `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
     }
   } catch {
     // non-fatal

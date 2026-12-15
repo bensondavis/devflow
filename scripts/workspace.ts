@@ -60,7 +60,55 @@ interface GhRepoMeta {
   isArchived?: boolean;
 }
 
-export function getWorkspacePaths(baseDir?: string): {
+const NESTED_DEVFLOW_RE = /[/\\]devflow[/\\](?:repos|worktrees|plans|memory)(?:[/\\]|$)/;
+const DEVFLOW_SUBDIRS = new Set(['repos', 'worktrees', 'plans', 'memory']);
+
+export function resolveDevflowRoot(baseDir?: string, startCwd?: string): string {
+  if (baseDir) {
+    const resolved = path.resolve(baseDir);
+    const nestedIdx = resolved.search(NESTED_DEVFLOW_RE);
+    if (nestedIdx > 0) {
+      return path.join(resolved.slice(0, nestedIdx), 'devflow');
+    }
+    return resolved;
+  }
+
+  const cur = path.resolve(startCwd ?? process.cwd());
+  const parts = cur.split(path.sep);
+
+  // 1. If cwd is already inside `<root>/devflow/...` (e.g. `devflow/repos/myrepo` or `devflow/worktrees/...`),
+  // always resolve back to the outermost `<root>/devflow` instead of creating a nested `devflow/` dir.
+  for (let i = 1; i < parts.length; i++) {
+    if (parts[i] !== 'devflow') continue;
+    const candidate = parts.slice(0, i + 1).join(path.sep);
+    const nextSeg = parts[i + 1];
+    if (
+      (nextSeg && DEVFLOW_SUBDIRS.has(nextSeg)) ||
+      fs.existsSync(path.join(candidate, 'workspace.json'))
+    ) {
+      return candidate;
+    }
+  }
+
+  // 2. Walk up parent directories looking for an existing `devflow/workspace.json`
+  let probe = cur;
+  while (true) {
+    const candidate = path.join(probe, 'devflow');
+    if (fs.existsSync(path.join(candidate, 'workspace.json'))) {
+      return candidate;
+    }
+    const parent = path.dirname(probe);
+    if (parent === probe) break;
+    probe = parent;
+  }
+
+  return path.join(cur, 'devflow');
+}
+
+export function getWorkspacePaths(
+  baseDir?: string,
+  startCwd?: string
+): {
   workspaceRoot: string;
   reposDir: string;
   worktreesDir: string;
@@ -68,7 +116,7 @@ export function getWorkspacePaths(baseDir?: string): {
   memoryDir: string;
   configPath: string;
 } {
-  const root = baseDir ? path.resolve(baseDir) : path.join(process.cwd(), 'devflow');
+  const root = resolveDevflowRoot(baseDir, startCwd);
   return {
     workspaceRoot: root,
     reposDir: path.join(root, 'repos'),

@@ -6,10 +6,12 @@ argument-hint: "<task prompt or Jira story> [--plan] [--task <PROJ-123>] [--repo
 
 Execute an end-to-end, strictly worktree-isolated implementation and PR lifecycle for: `$ARGUMENTS`
 
-> **IRONCLAD RULE**: `./devflow/repos/` is **STRICTLY READ-ONLY** (enforced by `PreToolUse` hook). Never edit, write, install packages, switch branches, or commit inside `./devflow/repos/`. Every code change, test run, commit, and PR happens strictly inside `./devflow/worktrees/`.
+> **IRONCLAD RULES**:
+> 1. `./devflow/repos/` is **STRICTLY READ-ONLY** (enforced by `PreToolUse` hook). **NEVER `cd` into `./devflow/repos/`** and never edit, write, install packages, switch branches, or commit inside `./devflow/repos/`. Use Read/Grep/Glob or `git -C` from the workspace root, and perform all edits, test runs, commits, and PRs strictly inside `./devflow/worktrees/`.
+> 2. **Automatic PR Creation**: Unless `--no-pr` is explicitly passed, `/devflow:work` **MUST** commit, push, and open the GitHub PR automatically via `worktrees.ts open-pr` as soon as implementation and checks pass—never stop after editing or committing locally without opening the PR and starting `watch-pr.ts`.
 
 ### Step 0: Plan Mode & Bug Routing Check
-- If `--plan` is passed, OR if `--new-project` is passed without `--no-plan`, OR if the story is large enough to benefit from subtasks / stacked PRs: **route to `/devflow:plan`** (follow `skills/plan/SKILL.md`: plan first, break into internal subtasks, wait for approval, then execute step-by-step with stacked PRs).
+- Route to `/devflow:plan` **only** if `--plan` is explicitly passed, or `--new-project` is passed without `--no-plan`, or the user explicitly asks to plan first. For Jira tickets/stories or tasks invoked directly with `/devflow:work`, execute straight through to opening the PR automatically!
 - If the prompt is primarily investigating/debugging a bug or production error, invoke `superpowers:systematic-debugging` (if installed) and pull Datadog/Slack/product MCP context first before editing.
 
 ### Step 1: Load Workspace, Discover MCPs/Superpowers & Analyze Impact (Read-Only)
@@ -38,19 +40,15 @@ Execute an end-to-end, strictly worktree-isolated implementation and PR lifecycl
    ```
 3. Record worktrees in `state.ts`.
 
-### Step 3: Implement, Test & Open PR(s) Inside `./devflow/worktrees/`
+### Step 3: Implement, Test & Open PR(s) Automatically Inside `./devflow/worktrees/`
 For **each** created worktree `<WT_DIR>`:
-1. If Superpowers is installed, use `superpowers:test-driven-development` and `superpowers:verification-before-completion` while working inside `<WT_DIR>` (never use `superpowers:using-git-worktrees`—stay in `<WT_DIR>`).
-2. Run typecheck, linter, unit tests, and E2E tests inside `<WT_DIR>`.
-3. Commit, push, and open PR automatically:
+1. If Superpowers is installed, use `superpowers:test-driven-development` and `superpowers:verification-before-completion` while working inside `<WT_DIR>` (never use `superpowers:using-git-worktrees`—stay in `<WT_DIR>`, and keep your main shell `cwd` at the workspace root using `git -C "<WT_DIR>"` or subshells `(cd "<WT_DIR>" && ...)`).
+2. Run typecheck, linter, unit tests, and E2E tests inside `(cd "<WT_DIR>" && ...)`.
+3. **Always commit, push, open the PR, and attach state in one step** (unless `--no-pr` was passed):
    ```bash
-   git -C "<WT_DIR>" add -A
-   git -C "<WT_DIR>" commit -m "<conventional commit message>"
-   git -C "<WT_DIR>" push -u origin HEAD
-   (cd "<WT_DIR>" && gh pr create --fill)
+   bash "${CLAUDE_PLUGIN_ROOT}/scripts/run-node.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/worktrees.ts" open-pr --task "<TASK_SLUG>" --repo "<OWNER/REPO>" --title "<PR_TITLE>" --body "<PR_SUMMARY_WITH_JIRA_KEY>"
    ```
-   Cross-link companion PR URLs if multiple repos were updated.
-4. Attach PR to `worktrees.ts` and update `state.ts` to `idle` ("PR open — watching reviews & CI").
+   (This automatically stages/commits changes inside `<WT_DIR>`, pushes the branch, runs `gh pr create`, updates `workspace.json` + `state.json`, and returns `prNumber` & `prUrl`.) Cross-link companion PR URLs if multiple repos were updated.
 
 ### Step 4: Start Monitor Loop(s)
 Launch `watch-pr.ts` via `Monitor` for each opened PR:

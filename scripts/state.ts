@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from './gh.ts';
+import { getWorkspacePaths } from './workspace.ts';
 
 export type TaskStatus =
   | 'working'
@@ -73,8 +74,7 @@ export interface DevflowState {
 const MAX_EVENTS = 60;
 
 export function getStatePath(baseDir?: string): string {
-  const root = baseDir ? path.resolve(baseDir) : path.join(process.cwd(), 'devflow');
-  return path.join(root, 'state.json');
+  return path.join(getWorkspacePaths(baseDir).workspaceRoot, 'state.json');
 }
 
 export function loadState(baseDir?: string): DevflowState {

@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execGh, execGit, ghJson, parseArgs } from './gh.ts';
+import { upsertTask } from './state.ts';
 import {
   cloneOrSyncRepo,
   findWorkspaceRepo,
@@ -406,6 +407,163 @@ export function cleanupMergedWorktrees(baseDir?: string): RemovedWorktreeInfo[] 
   return allRemoved;
 }
 
+function openPrForWorktree(
+  config: WorkspaceConfig,
+  configPath: string,
+  options: {
+    taskSlug: string;
+    repo?: string;
+    title?: string;
+    body?: string;
+    commitMsg?: string;
+    baseBranch?: string;
+    draft?: boolean;
+  },
+  baseDir?: string
+): {
+  status: 'opened' | 'existing';
+  prNumber: number;
+  prUrl: string;
+  repo: string;
+  branch: string;
+  baseBranch: string;
+  worktreePath: string;
+} {
+  const slug = slugify(options.taskSlug);
+  const repoObj = options.repo ? findWorkspaceRepo(config, options.repo) : undefined;
+  const repoFilter = (repoObj?.fullRepo ?? options.repo ?? '').trim().toLowerCase();
+
+  const matches = config.worktrees.filter(
+    (w) => w.taskSlug === slug && (!repoFilter || w.fullRepo.toLowerCase() === repoFilter)
+  );
+  if (matches.length === 0) {
+    throw new Error(`No worktree found for task "${slug}"${options.repo ? ` and repo "${options.repo}"` : ''}`);
+  }
+  if (matches.length > 1) {
+    throw new Error(
+      `Multiple worktrees exist for "${slug}" (${matches.map((m) => m.fullRepo).join(', ')}); pass --repo <owner/repo>`
+    );
+  }
+
+  const wt = matches[0];
+  if (!fs.existsSync(wt.worktreePath)) {
+    throw new Error(`Worktree path does not exist: ${wt.worktreePath}`);
+  }
+
+  const dirty = getDirtyFiles(wt.worktreePath);
+  if (dirty.length > 0) {
+    execGit(['add', '-A'], wt.worktreePath);
+    const msg = options.commitMsg || options.title || `feat: ${slug}`;
+    execGit(['commit', '-m', msg], wt.worktreePath);
+  }
+
+  const baseBranch = options.baseBranch || wt.baseBranch || 'main';
+  const baseRef = refExists(wt.worktreePath, `refs/remotes/origin/${baseBranch}`)
+    ? `origin/${baseBranch}`
+    : baseBranch;
+  const aheadCount = Number(execGit(['rev-list', '--count', `${baseRef}..HEAD`], wt.worktreePath) || '0');
+  if (aheadCount <= 0) {
+    throw new Error(`No commits ahead of ${baseRef} in ${wt.worktreePath}; nothing to open a PR for`);
+  }
+
+  execGit(['push', '-u', 'origin', wt.branch], wt.worktreePath);
+
+  const existingPrs = ghJson<Array<{ number: number; url: string; state: string }>>([
+    'pr',
+    'list',
+    '--repo',
+    wt.fullRepo,
+    '--head',
+    wt.branch,
+    '--state',
+    'open',
+    '--json',
+    'number,url,state',
+  ]);
+
+  let status: 'opened' | 'existing' = 'opened';
+  let prNumber: number;
+  let prUrl: string;
+
+  if (existingPrs.length > 0) {
+    status = 'existing';
+    prNumber = existingPrs[0].number;
+    prUrl = existingPrs[0].url;
+  } else {
+    const createArgs = [
+      'pr',
+      'create',
+      '--repo',
+      wt.fullRepo,
+      '--head',
+      wt.branch,
+      '--base',
+      baseBranch,
+    ];
+    if (options.title) {
+      createArgs.push('--title', options.title, '--body', options.body ?? '');
+    } else {
+      createArgs.push('--fill');
+      if (options.body) createArgs.push('--body', options.body);
+    }
+    if (options.draft) createArgs.push('--draft');
+
+    const createdOut = execGh(createArgs, undefined, wt.worktreePath);
+    const prView = ghJson<{ number: number; url: string }>([
+      'pr',
+      'view',
+      wt.branch,
+      '--repo',
+      wt.fullRepo,
+      '--json',
+      'number,url',
+    ]);
+    prNumber = prView.number;
+    prUrl = prView.url || createdOut;
+  }
+
+  wt.prNumber = prNumber;
+  wt.prUrl = prUrl;
+  saveWorkspace(config, configPath);
+
+  try {
+    upsertTask(
+      {
+        id: slug,
+        status: 'idle',
+        statusDetail: `PR #${prNumber} open — watching reviews & CI`,
+        repoUpdate: {
+          fullRepo: wt.fullRepo,
+          branch: wt.branch,
+          worktreePath: wt.worktreePath,
+          prNumber,
+          prUrl,
+          prState: 'OPEN',
+        },
+        event: {
+          level: 'success',
+          message: `Opened PR #${prNumber} (${prUrl})`,
+          repo: wt.fullRepo,
+          prNumber,
+        },
+      },
+      baseDir
+    );
+  } catch {
+    // Non-fatal if state sync fails
+  }
+
+  return {
+    status,
+    prNumber,
+    prUrl,
+    repo: wt.fullRepo,
+    branch: wt.branch,
+    baseBranch,
+    worktreePath: wt.worktreePath,
+  };
+}
+
 function main(): void {
   const [command, ...rest] = process.argv.slice(2);
   const args = parseArgs(rest);
@@ -419,6 +577,7 @@ function main(): void {
             'worktrees.ts inspect --repos <repoA,repoB> [--dir ./devflow]',
             'worktrees.ts create --task <slug> --repos <repoA,repoB> [--branch <name>] [--base-branch <parent-branch>] [--dir ./devflow]',
             'worktrees.ts restack --task <child-slug> --repo <owner/repo> --new-base <branch> [--retarget-pr] [--dir ./devflow]',
+            'worktrees.ts open-pr --task <slug> [--repo <owner/repo>] [--title "text"] [--body "text"] [--commit-msg "text"] [--base <branch>] [--draft] [--dir ./devflow]',
             'worktrees.ts attach-pr --task <slug> --repo <owner/repo> --pr <num> [--url <url>] [--dir ./devflow]',
             'worktrees.ts list [--task <slug>] [--dir ./devflow]',
             'worktrees.ts remove [--task <slug>] [--repo <owner/repo>] [--pr <num>] [--branch <name>] [--delete-branch] [--force] [--sync-base] [--dir ./devflow]',
@@ -503,6 +662,27 @@ function main(): void {
     }
 
     console.log(JSON.stringify({ status: 'restacked', worktree: wt, retargetedPr: Boolean(retargetPr && wt.prNumber) }, null, 2));
+    return;
+  }
+
+  if (command === 'open-pr' || command === 'create-pr') {
+    const taskSlug = String(args.task || '').trim();
+    if (!taskSlug) throw new Error('--task <slug> is required');
+    const result = openPrForWorktree(
+      config,
+      paths.configPath,
+      {
+        taskSlug,
+        repo: typeof args.repo === 'string' ? args.repo : undefined,
+        title: typeof args.title === 'string' ? args.title : undefined,
+        body: typeof args.body === 'string' ? args.body : undefined,
+        commitMsg: typeof args['commit-msg'] === 'string' ? args['commit-msg'] : undefined,
+        baseBranch: typeof args.base === 'string' ? args.base : undefined,
+        draft: Boolean(args.draft),
+      },
+      dirOverride
+    );
+    console.log(JSON.stringify(result, null, 2));
     return;
   }
 

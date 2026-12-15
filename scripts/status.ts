@@ -90,7 +90,7 @@ function loadWorkspaceIfInitialized(baseDir?: string): WorkspaceConfig | null {
 }
 
 export function collectStatusData(cwd = process.cwd(), dirOverride?: string): Record<string, unknown> {
-  const effectiveDir = dirOverride ? path.resolve(dirOverride) : path.join(cwd, 'devflow');
+  const effectiveDir = getWorkspacePaths(dirOverride, cwd).workspaceRoot;
   const workspace = loadWorkspaceIfInitialized(effectiveDir);
   const integrations = discoverIntegrations(cwd, { includeCli: false });
 

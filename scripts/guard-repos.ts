@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { getWorkspacePaths } from './workspace.ts';
 
 interface HookPayload {
   tool_name?: string;
@@ -24,6 +25,8 @@ const ALLOWED_PLUGIN_SCRIPTS = [
   'publish.ts',
   'status.ts',
   'bg.ts',
+  'metrics.ts',
+  'devflow-cli.sh',
   'prompt-router.sh',
   'setup.sh',
   'ensure-node24.sh',
@@ -37,7 +40,7 @@ const BLOCKED_BASH_MUTATIONS = [
 ];
 
 function isInsideReposDir(candidatePath: string, cwd: string): boolean {
-  const reposDir = path.resolve(cwd, 'devflow', 'repos');
+  const reposDir = getWorkspacePaths(undefined, cwd).reposDir;
   const resolved = path.resolve(cwd, candidatePath);
   const rel = path.relative(reposDir, resolved);
   return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
@@ -86,10 +89,11 @@ function main(): void {
       return;
     }
 
+    const cwdInsideRepos = isInsideReposDir('.', cwd);
     const referencesReposDir = /(?:^|[\s"'=:/\\])devflow[\\/]repos(?:$|[\s"'/\\])/.test(command);
-    if (!referencesReposDir) return;
+    if (!cwdInsideRepos && !referencesReposDir) return;
 
-    const isReadOnlyGit = /\bgit\s+-C\s+[^;&|]+\s+(?:status|log|diff|show|rev-parse|fetch|branch\s+--show-current|worktree\s+list)\b/.test(
+    const isReadOnlyGit = /\bgit\s+(?:-C\s+[^;&|]+\s+)?(?:status|log|diff|show|rev-parse|fetch|branch\s+--show-current|worktree\s+list)\b/.test(
       command
     );
     const hasMutatingPattern = BLOCKED_BASH_MUTATIONS.some((pattern) => pattern.test(command));
