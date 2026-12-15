@@ -8,7 +8,7 @@
       "name": "devflow",
       "source": "./",
       "description": "Multi-repo PR authoring with plan mode, stacked PRs, strict worktree isolation, Superpowers & MCP integration, smart CI triage, and live Web + Terminal UIs.",
-      "version": "0.11.0"
+      "version": "0.11.1"
     }
   ]
 }
