@@ -25,6 +25,9 @@ interface PrPollSnapshot {
       reviews: {
         nodes: Array<{ id: string; state: string; submittedAt: string | null; author: { login: string } | null } | null>;
       };
+      latestOpinionatedReviews: {
+        nodes: Array<{ id: string; state: string; submittedAt: string | null; author: { login: string } | null } | null>;
+      };
       reviewThreads: { nodes: Array<RawReviewThreadNode | null> };
       commits: {
         nodes: Array<{
@@ -75,6 +78,14 @@ query($owner: String!, $repo: String!, $number: Int!) {
           author { login }
         }
       }
+      latestOpinionatedReviews(last: 100) {
+        nodes {
+          id
+          state
+          submittedAt
+          author { login }
+        }
+      }
       ${REVIEW_THREADS_SELECTION}
       commits(last: 1) {
         nodes {
@@ -115,6 +126,37 @@ function sleep(ms: number): Promise<void> {
 
 function extractRunId(url: string): string | undefined {
   return url.match(/\/actions\/runs\/(\d+)/)?.[1];
+}
+
+export type EffectiveReviewDecision = 'APPROVED' | 'CHANGES_REQUESTED' | 'REVIEW_REQUIRED' | '';
+
+export interface ReviewDecisionSnapshot {
+  reviewDecision: 'APPROVED' | 'CHANGES_REQUESTED' | 'REVIEW_REQUIRED' | '' | null | undefined;
+  latestOpinionatedReviews?: {
+    nodes?: Array<{ state: string } | null> | null;
+  } | null;
+}
+
+/**
+ * Resolve effective PR review decision.
+ * GitHub returns `reviewDecision: null` when branch rules do not require reviews
+ * before merging. Fall back to `latestOpinionatedReviews` in that case so an
+ * approval (with no changes requested) still counts as `APPROVED`.
+ */
+export function resolveReviewDecision(snap: ReviewDecisionSnapshot): EffectiveReviewDecision {
+  if (snap.reviewDecision) {
+    return snap.reviewDecision;
+  }
+  const reviews = (snap.latestOpinionatedReviews?.nodes ?? []).filter(
+    (r): r is NonNullable<typeof r> => Boolean(r)
+  );
+  if (reviews.some((r) => r.state === 'CHANGES_REQUESTED')) {
+    return 'CHANGES_REQUESTED';
+  }
+  if (reviews.some((r) => r.state === 'APPROVED')) {
+    return 'APPROVED';
+  }
+  return '';
 }
 
 async function main(): Promise<void> {
@@ -197,7 +239,7 @@ async function main(): Promise<void> {
   }
 
   let lastCiState = initialSnap.commits?.nodes?.[0]?.commit?.statusCheckRollup?.state ?? 'NONE';
-  let lastReviewDecision = initialSnap.reviewDecision ?? '';
+  let lastReviewDecision = resolveReviewDecision(initialSnap);
 
   const syncTaskState = (
     snap: PrPollSnapshot['repository']['pullRequest'],
@@ -219,7 +261,7 @@ async function main(): Promise<void> {
           prNumber: ctx.number,
           prUrl: ctx.url,
           prState: snap.state,
-          reviewDecision: snap.reviewDecision ?? 'REVIEW_REQUIRED',
+          reviewDecision: resolveReviewDecision(snap) || 'REVIEW_REQUIRED',
           ciState,
           unresolvedThreads: unresolvedCount,
         },
@@ -549,7 +591,7 @@ async function main(): Promise<void> {
       }
     }
 
-    const decision = snap.reviewDecision ?? '';
+    const decision = resolveReviewDecision(snap);
     if (decision !== lastReviewDecision) {
       const prevDecision = lastReviewDecision;
       lastReviewDecision = decision;
@@ -571,4 +613,10 @@ async function main(): Promise<void> {
   emit({ event: 'MAX_CYCLES_REACHED', cycles: maxCycles });
 }
 
-main();
+const isMain =
+  Boolean(process.argv[1]) &&
+  path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
+
+if (isMain) {
+  main();
+}
