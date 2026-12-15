@@ -33,7 +33,7 @@ Recover or manage background shell activity from a previous session: `$ARGUMENTS
 For each job in `interrupted` (filtered by `<job-id>` if a specific ID was given):
 - **`pr-author-watch` or `pr-reviewer-watch`**:
   1. Launch its `command` (`watch-pr.ts ...`) via the `Monitor` tool so the PR activity loop is live again!
-  2. Handle events using the exact rules in `/devflow:work` (for `author` mode—including deleting the worktree when `APPROVED_AND_GREEN` or `PR_MERGED` fires) or `/devflow:review` (for `reviewer` mode).
+  2. Handle events using the exact rules in `/devflow:work` (for `author` mode—`watch-pr.ts` deterministically squash-merges and deletes the worktree when `APPROVED_AND_GREEN` fires unless `--no-merge` is set, and cleans up on `PR_MERGED`) or `/devflow:review` (for `reviewer` mode).
 - **`ui-server`**:
   Run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run-node.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/ui-server.ts" start`.
 - **`plan-exec`**:

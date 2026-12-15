@@ -77,9 +77,9 @@ Run Plan Mode for: `$ARGUMENTS`
      bash "${CLAUDE_PLUGIN_ROOT}/scripts/run-node.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/worktrees.ts" open-pr --task "<plan-id>-<st-id>" --repo "<REPO>" --base "<BASE_BRANCH>" --title "<PR_TITLE>" --body "<PR_BODY>"
      ```
    - Record the PR on `plans.ts update-subtask --status pr_open`.
-   - Start `watch-pr.ts --mode author --pr <PR_NUM> --repo "<REPO>" --cwd "<WT_DIR>" --task "<plan-id>"` via `Monitor` to handle review comments, smart CI/E2E triage (fixing code issues vs. skipping & notifying on env/GitHub issues), and merging.
+   - Start `watch-pr.ts --mode author --pr <PR_NUM> --repo "<REPO>" --cwd "<WT_DIR>" --task "<plan-id>"` via `Monitor` to handle review comments, smart CI/E2E triage (fixing code issues vs. skipping & notifying on env/GitHub issues), and **deterministic squash-merge** (unless `--no-merge` is passed, `watch-pr.ts` automatically runs `gh pr merge --squash`, deletes the branch, removes the worktree, and syncs the base repo as soon as `APPROVED_AND_GREEN` fires).
    - **Stack Maintenance on Parent Merge**: When a parent stacked PR merges into `main`, automatically restack and retarget its child PR(s) onto `main`:
      ```bash
      bash "${CLAUDE_PLUGIN_ROOT}/scripts/run-node.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/worktrees.ts" restack --task "<plan-id>-<child-st-id>" --repo "<REPO>" --new-base "<DEFAULT_BRANCH>" --retarget-pr
      ```
-   - Whenever a subtask PR merges (either via loop `APPROVED_AND_GREEN` or manually by you on GitHub, which `watch-pr.ts` detects and cleans up automatically), ensure its worktree and branch are deleted (`worktrees.ts remove --task "<plan-id>-<st-id>" --repo "<REPO>" --delete-branch --force --sync-base`), update the subtask to `merged`, restack any dependent child PRs, and continue until all subtasks in `<plan-id>` are complete!
+   - Whenever a subtask PR merges (either via deterministic `APPROVED_AND_GREEN` auto-merge or manually on GitHub via `PR_MERGED`), verify its worktree was deleted (`worktreeDeleted: true`), update the subtask to `merged`, restack any dependent child PRs, and continue until all subtasks in `<plan-id>` are complete!

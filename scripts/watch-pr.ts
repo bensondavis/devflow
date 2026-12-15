@@ -1,7 +1,8 @@
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { finishBgJob, heartbeatBgJob, registerBgJob } from './bg.ts';
-import { getCurrentUser, ghGraphql, parseArgs, resolvePrContext } from './gh.ts';
+import { execGh, getCurrentUser, ghGraphql, parseArgs, resolvePrContext } from './gh.ts';
 import { upsertTask } from './state.ts';
 import {
   mapRawThreads,
@@ -124,6 +125,7 @@ async function main(): Promise<void> {
   const taskId = typeof args.task === 'string' ? args.task : undefined;
   const cwdArg = typeof args.cwd === 'string' ? args.cwd : undefined;
   const sinceShaArg = typeof args['since-sha'] === 'string' ? args['since-sha'] : undefined;
+  const noMerge = Boolean(args['no-merge']);
 
   const ctx = resolvePrContext(
     typeof args.pr === 'string' ? args.pr : undefined,
@@ -141,6 +143,7 @@ async function main(): Promise<void> {
     (cwdArg ? ` --cwd "${cwdArg}"` : '') +
     (taskId ? ` --task "${taskId}"` : '') +
     (sinceShaArg ? ` --since-sha "${sinceShaArg}"` : '') +
+    (noMerge ? ' --no-merge' : '') +
     ` --interval ${intervalSec}`;
 
   registerBgJob({
@@ -259,6 +262,106 @@ async function main(): Promise<void> {
     });
   };
 
+  const handleApprovedAndGreen = (
+    snap: PrPollSnapshot['repository']['pullRequest'],
+    unresolvedCount: number
+  ): void => {
+    if (noMerge) {
+      syncTaskState(
+        snap,
+        unresolvedCount,
+        `PR #${ctx.number} approved and all CI checks green (--no-merge set)`,
+        'success'
+      );
+      finishBgJob(jobId, 'completed');
+      emit({
+        event: 'APPROVED_AND_GREEN',
+        pr: ctx.number,
+        repo: ctx.fullRepo,
+        headSha: snap.headRefOid,
+        autoMerged: false,
+      });
+      return;
+    }
+
+    try {
+      // Run from os.tmpdir() so gh merges via API without failing on linked worktree branch checkouts
+      execGh(['pr', 'merge', String(ctx.number), '--repo', ctx.fullRepo, '--squash'], undefined, os.tmpdir());
+    } catch (err: unknown) {
+      const msg = (err as { message?: string }).message ?? 'gh pr merge failed';
+      if (taskId) {
+        try {
+          upsertTask({
+            id: taskId,
+            status: 'needs_input',
+            statusDetail: `Auto squash-merge failed for PR #${ctx.number}`,
+            needsInputReason: msg,
+            event: { level: 'error', message: `Auto squash-merge failed: ${msg}`, repo: ctx.fullRepo, prNumber: ctx.number },
+          });
+        } catch {}
+      }
+      finishBgJob(jobId, 'completed');
+      emit({
+        event: 'MERGE_FAILED',
+        pr: ctx.number,
+        repo: ctx.fullRepo,
+        headSha: snap.headRefOid,
+        error: msg,
+      });
+      return;
+    }
+
+    let remoteBranchDeleted = false;
+    try {
+      execGh(
+        ['api', '-X', 'DELETE', `repos/${ctx.owner}/${ctx.repo}/git/refs/heads/${encodeURIComponent(ctx.headRefName)}`],
+        undefined,
+        os.tmpdir()
+      );
+      remoteBranchDeleted = true;
+    } catch {
+      // Repo may already auto-delete head branches on merge
+    }
+
+    let removedWorktrees: ReturnType<typeof removeWorktrees> = [];
+    try {
+      removedWorktrees = removeWorktrees({
+        taskSlug: taskId,
+        repo: ctx.fullRepo,
+        prNumber: ctx.number,
+        branch: ctx.headRefName,
+        deleteBranch: true,
+        force: true,
+        syncBase: true,
+      });
+    } catch {
+      // Best-effort cleanup
+    }
+
+    const wtNote =
+      removedWorktrees.length > 0
+        ? ` and deleted worktree (${removedWorktrees.map((w) => w.worktreePath).join(', ')})`
+        : '';
+    syncTaskState(
+      { ...snap, state: 'MERGED' },
+      unresolvedCount,
+      `PR #${ctx.number} squash-merged automatically on approval + green CI${wtNote}`,
+      'success',
+      true
+    );
+    finishBgJob(jobId, 'completed');
+    emit({
+      event: 'APPROVED_AND_GREEN',
+      pr: ctx.number,
+      repo: ctx.fullRepo,
+      headSha: snap.headRefOid,
+      autoMerged: true,
+      remoteBranchDeleted,
+      worktreeDeleted: removedWorktrees.length > 0,
+      removedWorktrees,
+    });
+  };
+
   const initialUnresolved = initialThreads.filter((t) => !t.isResolved).length;
   syncTaskState(initialSnap, initialUnresolved, `Watching PR #${ctx.number} (${mode} mode)`);
   emit({
@@ -292,9 +395,7 @@ async function main(): Promise<void> {
     initialUnresolved === 0 &&
     (lastCiState === 'SUCCESS' || lastCiState === 'NONE')
   ) {
-    syncTaskState(initialSnap, initialUnresolved, `PR #${ctx.number} approved and all CI checks green`, 'success');
-    finishBgJob(jobId, 'completed');
-    emit({ event: 'APPROVED_AND_GREEN', pr: ctx.number, repo: ctx.fullRepo, headSha: initialSnap.headRefOid });
+    handleApprovedAndGreen(initialSnap, initialUnresolved);
     return;
   }
 
@@ -462,9 +563,7 @@ async function main(): Promise<void> {
 
     const ciReady = ciState === 'SUCCESS' || ciState === 'NONE';
     if (mode === 'author' && decision === 'APPROVED' && unresolvedCount === 0 && ciReady) {
-      syncTaskState(snap, unresolvedCount, `PR #${ctx.number} approved and all CI checks green`, 'success');
-      finishBgJob(jobId, 'completed');
-      emit({ event: 'APPROVED_AND_GREEN', pr: ctx.number, repo: ctx.fullRepo, headSha: snap.headRefOid });
+      handleApprovedAndGreen(snap, unresolvedCount);
       return;
     }
   }

@@ -51,9 +51,9 @@ For **each** created worktree `<WT_DIR>`:
    (This automatically stages/commits changes inside `<WT_DIR>`, pushes the branch, runs `gh pr create`, updates `workspace.json` + `state.json`, and returns `prNumber` & `prUrl`.) Cross-link companion PR URLs if multiple repos were updated.
 
 ### Step 4: Start Monitor Loop(s)
-Launch `watch-pr.ts` via `Monitor` for each opened PR:
+Launch `watch-pr.ts` via `Monitor` for each opened PR (pass `--no-merge` **only** if `--no-merge` was passed to `/devflow:work`):
 ```bash
-bash "${CLAUDE_PLUGIN_ROOT}/scripts/run-node.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/watch-pr.ts" --mode author --pr <PR_NUMBER> --repo "<OWNER/REPO>" --cwd "<WT_DIR>" --task "<TASK_SLUG>"
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/run-node.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/watch-pr.ts" --mode author --pr <PR_NUMBER> --repo "<OWNER/REPO>" --cwd "<WT_DIR>" --task "<TASK_SLUG>" [--no-merge]
 ```
 
 ### Step 5: Handle Monitor Events (Comments & Smart CI/E2E Triage)
@@ -74,15 +74,11 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/run-node.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/
      - **Immediately update the user** explaining which E2E/CI job failed, exact log evidence, why it is not caused by our PR, and ask whether to trigger `ci.ts rerun` or keep watching.
 
 - **`APPROVED_AND_GREEN`**:
-  1. Unless `--no-merge` was passed, merge and delete the remote branch:
-     ```bash
-     gh pr merge <PR_NUMBER> --repo "<OWNER/REPO>" --squash --delete-branch
-     ```
-  2. Delete the local worktree and local merged branch, and sync the base repo:
-     ```bash
-     bash "${CLAUDE_PLUGIN_ROOT}/scripts/run-node.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/worktrees.ts" remove --task "<TASK_SLUG>" --repo "<OWNER/REPO>" --pr <PR_NUMBER> --delete-branch --force --sync-base
-     ```
-  3. Mark `completed` in `state.ts`, stop the monitor, and summarize.
+  1. By default (when `--no-merge` was **not** passed), **`watch-pr.ts` deterministically executes the squash-merge, remote & local branch deletion, worktree removal, base repo sync, and `state.ts` completion automatically** (`autoMerged: true` in the emitted event). Verify `autoMerged: true` and `worktreeDeleted: true` (run `worktrees.ts remove` only if `worktreeDeleted` is `false`), stop the monitor, and confirm the PR was squash-merged!
+  2. If `--no-merge` was passed (`autoMerged: false`), inform the user that the PR is approved and green and ready for manual merge.
+
+- **`MERGE_FAILED`**:
+  Report the exact error from the event (e.g., branch behind base or merge conflict), resolve/rebase inside `<WT_DIR>` if appropriate or ask the user, and restart `watch-pr.ts`.
 
 - **`PR_MERGED`** (merged manually by you on GitHub or externally):
   1. `watch-pr.ts` automatically deletes the worktree, deletes the local merged branch, syncs the base repo, and marks `state.ts` `completed` upon detecting `MERGED` (verify `worktreeDeleted: true` in the emitted event; if false, run `worktrees.ts remove --task "<TASK_SLUG>" --repo "<OWNER/REPO>" --pr <PR_NUMBER> --delete-branch --force --sync-base`).
