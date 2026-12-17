@@ -240,8 +240,36 @@ function main(): void {
     return;
   }
 
+  const verbose = Boolean(args.verbose);
+
+  const summarizeTask = (t: DevflowTask): Record<string, unknown> => ({
+    id: t.id,
+    title: t.title,
+    type: t.type,
+    status: t.status,
+    statusDetail: t.statusDetail,
+    ...(t.needsInputReason ? { needsInputReason: t.needsInputReason } : {}),
+    repos: t.repos.map((r) => ({
+      fullRepo: r.fullRepo,
+      ...(r.branch ? { branch: r.branch } : {}),
+      ...(r.prNumber ? { prNumber: r.prNumber } : {}),
+      ...(r.prState ? { prState: r.prState } : {}),
+      ...(r.ciState ? { ciState: r.ciState } : {}),
+      ...(r.reviewDecision ? { reviewDecision: r.reviewDecision } : {}),
+      ...(typeof r.unresolvedThreads === 'number' ? { unresolvedThreads: r.unresolvedThreads } : {}),
+    })),
+    eventCount: t.events.length,
+    ...(t.events.length > 0 ? { lastEvent: t.events[t.events.length - 1].message } : {}),
+    updatedAt: t.updatedAt,
+  });
+
   if (command === 'list') {
-    console.log(JSON.stringify(loadState(dirOverride), null, 2));
+    const st = loadState(dirOverride);
+    if (verbose) {
+      console.log(JSON.stringify(st, null, 2));
+    } else {
+      console.log(JSON.stringify({ updatedAt: st.updatedAt, taskCount: st.tasks.length, tasks: st.tasks.map(summarizeTask) }));
+    }
     return;
   }
 
@@ -289,7 +317,7 @@ function main(): void {
       dirOverride
     );
 
-    console.log(JSON.stringify({ status: 'ok', task }, null, 2));
+    console.log(verbose ? JSON.stringify({ status: 'ok', task }, null, 2) : JSON.stringify({ status: 'ok', task: summarizeTask(task) }));
     return;
   }
 
@@ -322,7 +350,7 @@ function main(): void {
       dirOverride
     );
 
-    console.log(JSON.stringify({ status: 'recorded', task }, null, 2));
+    console.log(verbose ? JSON.stringify({ status: 'recorded', task }, null, 2) : JSON.stringify({ status: 'recorded', task: summarizeTask(task) }));
     return;
   }
 

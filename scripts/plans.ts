@@ -189,8 +189,25 @@ function main(): void {
     return;
   }
 
+  const verbose = Boolean(args.verbose);
+  const summarizePlan = (p: DevflowPlan): Record<string, unknown> => ({
+    id: p.id,
+    title: p.title,
+    status: p.status,
+    prStrategy: p.prStrategy,
+    affectedRepos: p.affectedRepos,
+    doneSubtasks: p.subtasks.filter((s) => s.status === 'merged' || s.status === 'completed').length,
+    totalSubtasks: p.subtasks.length,
+    updatedAt: p.updatedAt,
+  });
+
   if (command === 'list') {
-    console.log(JSON.stringify({ plansDir: getPlansDir(dirOverride), plans: loadAllPlans(dirOverride) }, null, 2));
+    const all = loadAllPlans(dirOverride);
+    console.log(
+      verbose
+        ? JSON.stringify({ plansDir: getPlansDir(dirOverride), plans: all }, null, 2)
+        : JSON.stringify({ plansDir: getPlansDir(dirOverride), count: all.length, plans: all.map(summarizePlan) })
+    );
     return;
   }
 
@@ -249,7 +266,7 @@ function main(): void {
       dirOverride
     );
 
-    console.log(JSON.stringify({ status: 'created', ...paths, plan }, null, 2));
+    console.log(verbose ? JSON.stringify({ status: 'created', ...paths, plan }, null, 2) : JSON.stringify({ status: 'created', ...paths, plan: summarizePlan(plan) }));
     return;
   }
 
@@ -265,7 +282,7 @@ function main(): void {
     const id = String(args.id || args._ || '').trim();
     if (!id) throw new Error('--id is required');
     const plan = approvePlanById(id, dirOverride);
-    console.log(JSON.stringify({ status: 'approved', plan }, null, 2));
+    console.log(verbose ? JSON.stringify({ status: 'approved', plan }, null, 2) : JSON.stringify({ status: 'approved', plan: summarizePlan(plan) }));
     return;
   }
 

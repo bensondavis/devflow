@@ -174,7 +174,6 @@ export function reconcileBgJobs(baseDir?: string, pluginRoot?: string): {
     const workspace = initWorkspace(baseDir);
     const state = loadState(baseDir);
 
-    // Mark existing PR watcher jobs as completed if state.json already records their PR as MERGED/CLOSED
     for (const job of reg.jobs) {
       if (
         (job.kind === 'pr-author-watch' || job.kind === 'pr-reviewer-watch') &&
@@ -336,9 +335,40 @@ function main(): void {
   }
 
   if (command === 'reconcile' || command === 'list') {
+    const verbose = Boolean(args.verbose);
     const res = reconcileBgJobs(dirOverride);
-    const reg = loadBgRegistry(dirOverride);
-    console.log(JSON.stringify({ ...res, allJobs: reg.jobs }, null, 2));
+    if (verbose) {
+      const reg = loadBgRegistry(dirOverride);
+      console.log(JSON.stringify({ ...res, allJobs: reg.jobs }, null, 2));
+    } else {
+      const compactRunning = res.running.map((j) => ({
+        id: j.id,
+        kind: j.kind,
+        label: j.label,
+        ...(j.taskId ? { taskId: j.taskId } : {}),
+        ...(j.prNumber ? { prNumber: j.prNumber } : {}),
+        pid: j.pid,
+      }));
+      const compactInterrupted = res.interrupted.map((j) => ({
+        id: j.id,
+        kind: j.kind,
+        label: j.label,
+        ...(j.taskId ? { taskId: j.taskId } : {}),
+        ...(j.repo ? { repo: j.repo } : {}),
+        ...(j.prNumber ? { prNumber: j.prNumber } : {}),
+        ...(j.prUrl ? { prUrl: j.prUrl } : {}),
+        command: j.command,
+      }));
+      console.log(
+        JSON.stringify({
+          autoResume: res.autoResume,
+          runningCount: compactRunning.length,
+          interruptedCount: compactInterrupted.length,
+          running: compactRunning,
+          interrupted: compactInterrupted,
+        })
+      );
+    }
     return;
   }
 

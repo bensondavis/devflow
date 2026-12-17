@@ -76,8 +76,6 @@ export function resolveDevflowRoot(baseDir?: string, startCwd?: string): string 
   const cur = path.resolve(startCwd ?? process.cwd());
   const parts = cur.split(path.sep);
 
-  // 1. If cwd is already inside `<root>/devflow/...` (e.g. `devflow/repos/myrepo` or `devflow/worktrees/...`),
-  // always resolve back to the outermost `<root>/devflow` instead of creating a nested `devflow/` dir.
   for (let i = 1; i < parts.length; i++) {
     if (parts[i] !== 'devflow') continue;
     const candidate = parts.slice(0, i + 1).join(path.sep);
@@ -90,7 +88,6 @@ export function resolveDevflowRoot(baseDir?: string, startCwd?: string): string 
     }
   }
 
-  // 2. Walk up parent directories looking for an existing `devflow/workspace.json`
   let probe = cur;
   while (true) {
     const candidate = path.join(probe, 'devflow');
@@ -103,6 +100,32 @@ export function resolveDevflowRoot(baseDir?: string, startCwd?: string): string 
   }
 
   return path.join(cur, 'devflow');
+}
+
+export function ensureClaudeIgnore(workspaceRoot: string): boolean {
+  const parentDir = path.dirname(path.resolve(workspaceRoot));
+  const ignorePath = path.join(parentDir, '.claudeignore');
+  const requiredEntries = [
+    'devflow/metrics.json',
+    'devflow/state.json',
+    'devflow/bg-jobs.json',
+    'devflow/auto-review.json',
+    'devflow/session.json',
+    'devflow/tmp/',
+    'devflow/*.pid.json',
+  ];
+  try {
+    const existing = fs.existsSync(ignorePath) ? fs.readFileSync(ignorePath, 'utf8') : '';
+    const existingLines = new Set(existing.split(/\r?\n/).map((l) => l.trim()));
+    const missing = requiredEntries.filter((e) => !existingLines.has(e));
+    if (missing.length === 0) return false;
+    const prefix = existing && !existing.endsWith('\n') ? '\n' : '';
+    const block = `${prefix}${existing ? '\n' : ''}# devflow generated state (prevents context bloat)\n${missing.join('\n')}\n`;
+    fs.writeFileSync(ignorePath, `${existing}${block}`, 'utf8');
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function getWorkspacePaths(
@@ -142,6 +165,7 @@ export function initWorkspace(baseDir?: string): WorkspaceConfig {
   fs.mkdirSync(paths.memoryDir, { recursive: true });
   const nvmrcPath = path.join(paths.workspaceRoot, '.nvmrc');
   if (!fs.existsSync(nvmrcPath)) fs.writeFileSync(nvmrcPath, '24\n', 'utf8');
+  ensureClaudeIgnore(paths.workspaceRoot);
 
   if (fs.existsSync(paths.configPath)) {
     const raw = JSON.parse(fs.readFileSync(paths.configPath, 'utf8')) as Partial<WorkspaceConfig>;
@@ -408,12 +432,39 @@ function main(): void {
     console.log(JSON.stringify({ ...checkEnvironment(), workspaceExists: fs.existsSync(paths.configPath), workspaceRoot: paths.workspaceRoot }, null, 2));
     return;
   }
+  const verbose = Boolean(args.verbose);
+  const summarizeWorkspace = (ws: WorkspaceConfig): Record<string, unknown> => ({
+    workspaceRoot: ws.workspaceRoot,
+    repoCount: ws.repos.length,
+    worktreeCount: ws.worktrees.length,
+    repos: ws.repos.map((r) => ({
+      fullRepo: r.fullRepo,
+      relativePath: r.relativePath,
+      defaultBranch: r.defaultBranch,
+      ...(r.primaryLanguage ? { primaryLanguage: r.primaryLanguage } : {}),
+    })),
+    worktrees: ws.worktrees.map((w) => ({
+      taskSlug: w.taskSlug,
+      fullRepo: w.fullRepo,
+      branch: w.branch,
+      baseBranch: w.baseBranch,
+      relativePath: w.relativePath,
+      ...(w.prNumber ? { prNumber: w.prNumber } : {}),
+    })),
+  });
+
   if (command === 'init') {
-    console.log(JSON.stringify({ status: 'initialized', workspace: initWorkspace(dirOverride) }, null, 2));
+    const ws = initWorkspace(dirOverride);
+    console.log(
+      verbose
+        ? JSON.stringify({ status: 'initialized', workspace: ws }, null, 2)
+        : JSON.stringify({ status: 'initialized', ...summarizeWorkspace(ws) })
+    );
     return;
   }
   if (command === 'list') {
-    console.log(JSON.stringify(initWorkspace(dirOverride), null, 2));
+    const ws = initWorkspace(dirOverride);
+    console.log(verbose ? JSON.stringify(ws, null, 2) : JSON.stringify(summarizeWorkspace(ws)));
     return;
   }
   if (command === 'status') {
