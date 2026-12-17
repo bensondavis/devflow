@@ -7,8 +7,9 @@ argument-hint: "<task prompt or Jira story> [--plan] [--task <PROJ-123>] [--repo
 Execute an end-to-end, strictly worktree-isolated implementation and PR lifecycle for: `$ARGUMENTS`
 
 > **IRONCLAD RULES**:
-> 1. `./devflow/repos/` is **STRICTLY READ-ONLY** (enforced by `PreToolUse` hook). **NEVER `cd` into `./devflow/repos/`** and never edit, write, install packages, switch branches, or commit inside `./devflow/repos/`. Use Read/Grep/Glob or `git -C` from the workspace root, and perform all edits, test runs, commits, and PRs strictly inside `./devflow/worktrees/`.
+> 1. `./devflow/repos/` is **STRICTLY READ-ONLY** (enforced by `PreToolUse` hook). **NEVER `cd` into `./devflow/repos/`** and never edit, write, install packages, switch branches, or commit inside `./devflow/repos/`. Use Read/Grep/Glob with explicit paths or `git -C` from the workspace root, and perform all edits, test runs, commits, and PRs strictly inside `./devflow/worktrees/`.
 > 2. **Automatic PR Creation**: Unless `--no-pr` is explicitly passed, `/devflow:work` **MUST** commit, push, and open the GitHub PR automatically via `worktrees.ts open-pr` as soon as implementation and checks pass—never stop after editing or committing locally without opening the PR and starting `watch-pr.ts`.
+> 3. **Context Hygiene**: Delegate multi-repo read-only impact analysis, Jira/Datadog/Slack/MCP lookups, CI log triage, and follow-up Q&A to the **`devflow:investigator`** subagent so raw MCP JSON and `Bash` logs never bloat the main session. When calling Jira MCP directly, request minimal `fields` (`summary,description,status,comment`) and cap `maxResults <= 5`.
 
 ### Step 0: Plan Mode & Bug Routing Check
 - Route to `/devflow:plan` **only** if `--plan` is explicitly passed, or `--new-project` is passed without `--no-plan`, or the user explicitly asks to plan first. For Jira tickets/stories or tasks invoked directly with `/devflow:work`, execute straight through to opening the PR automatically!
@@ -20,14 +21,14 @@ Execute an end-to-end, strictly worktree-isolated implementation and PR lifecycl
    bash "${CLAUDE_PLUGIN_ROOT}/scripts/run-node.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/workspace.ts" list
    bash "${CLAUDE_PLUGIN_ROOT}/scripts/run-node.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/integrations.ts" discover
    ```
-2. Use any relevant connected **MCP servers** (`mcp__*` tools for Jira/Linear story details, Slack threads, Datadog logs, or local product MCP servers) to gather full task context before touching code.
+2. Spawn **`devflow:investigator`** (`Agent` tool) to gather Jira/Linear story details, Slack threads, Datadog logs, local product MCP context, and read-only impact analysis across `./devflow/repos/`, returning a concise brief (≤25 lines: affected repos, key `file:line` targets, acceptance criteria, test commands).
 3. Derive `<TASK_SLUG>` and register live state:
    ```bash
    bash "${CLAUDE_PLUGIN_ROOT}/scripts/run-node.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/state.ts" upsert --id "<TASK_SLUG>" --title "<TASK_TITLE>" --type work --status working --detail "Analyzing affected repositories (read-only)" --message "Task started"
    ```
 4. If `--new-project <owner/repo>` is provided:
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run-node.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/workspace.ts" create-repo --repo "<owner/repo>"`
-5. Perform **read-only** impact analysis inside `./devflow/repos/` to identify exactly which repos need code changes. If no code changes are needed, mark `completed` and report findings.
+5. Use the brief from `devflow:investigator` to confirm which repos need code changes. If no code changes are needed, mark `completed` and report findings.
 
 ### Step 2: Pre-Flight Activity Check & Create Worktrees (Pull Latest Main First)
 1. Inspect affected repos for ongoing changes or active worktrees:
@@ -63,8 +64,7 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/run-node.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/
 
 - **`CI_FAILED` (Smart Root-Cause Triage)**:
   1. Set state `working` ("Triaging CI/E2E failure").
-  2. Run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run-node.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/ci.ts" inspect --repo "<OWNER/REPO>" --pr <PR_NUMBER> --cwd "<WT_DIR>"`.
-  3. Cross-check with Datadog / observability / product MCP servers if available to confirm whether an external/staging environment outage occurred.
+  2. Delegate `ci.ts inspect --repo "<OWNER/REPO>" --pr <PR_NUMBER> --cwd "<WT_DIR>"` and any Datadog/MCP cross-check to **`devflow:investigator`** so raw CI logs stay out of the main session and return only the root-cause classification (`code_issue` vs `environmental`/`github_issue`/`preexisting_main`), failing check name, and exact 5-line error excerpt.
   4. **Case A — Caused by OUR PR changes (`code_issue`)**:
      - If complex, invoke `superpowers:systematic-debugging` (if installed).
      - Fix inside `<WT_DIR>`, verify locally, commit, push, record via `state.ts record-ci --classification code_issue --action fixed`, and notify the user briefly.

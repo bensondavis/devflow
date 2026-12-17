@@ -23,8 +23,8 @@ Run Plan Mode for: `$ARGUMENTS`
    bash "${CLAUDE_PLUGIN_ROOT}/scripts/run-node.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/workspace.ts" list
    bash "${CLAUDE_PLUGIN_ROOT}/scripts/run-node.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/integrations.ts" discover
    ```
-2. **Pull Live Context from Configured MCP Servers**:
-   Check the discovered MCP servers (`mcps` list) and use relevant connected `mcp__*` tools **automatically** to gather full requirements before planning:
+2. **Pull Live Context via `devflow:investigator` Subagent**:
+   Delegate MCP context gathering and read-only multi-repo exploration to **`devflow:investigator`** (`Agent` tool) so raw Jira ADF JSON, Slack histories, Datadog logs, and large file reads never bloat the main session (returning a ≤25-line architecture & requirements brief). Inside the investigator, use connected `mcp__*` tools (with minimal Jira `fields: summary,description,status,comment` and `maxResults <= 5`):
    - **Issue tracker / Jira / Linear MCP**: fetch full story details & acceptance criteria if a ticket key or link is mentioned (read-only—do NOT create subtasks in Jira).
    - **Slack / Notion / Confluence MCP**: search related design threads or specs if referenced.
    - **Datadog / Observability MCP**: inspect current production behavior, latency, or error patterns if relevant.
