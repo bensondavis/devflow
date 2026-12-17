@@ -220,21 +220,37 @@ function main(): void {
     }
 
     const diff = ghJson<CompareResponse>(['api', `repos/${fullRepo}/compare/${base}...${head}`]);
+    const verbose = Boolean(args.verbose);
+    const statOnly = Boolean(args.stat);
+    const maxFiles = verbose ? diff.files.length : 12;
+    const maxPatchChars = verbose ? Number.POSITIVE_INFINITY : 2000;
+    const mappedFiles = diff.files.slice(0, maxFiles).map((f) => ({
+      filename: f.filename,
+      status: f.status,
+      additions: f.additions,
+      deletions: f.deletions,
+      ...(!statOnly && f.patch
+        ? {
+            patch:
+              f.patch.length > maxPatchChars
+                ? `${f.patch.slice(0, maxPatchChars)}\n... [truncated ${f.patch.length - maxPatchChars} chars]`
+                : f.patch,
+          }
+        : {}),
+    }));
     console.log(
-      JSON.stringify(
-        {
-          status: diff.status,
-          aheadBy: diff.ahead_by,
-          commits: diff.commits.map((c) => ({
-            sha: c.sha.slice(0, 8),
-            message: c.commit.message.split('\n')[0],
-            author: c.commit.author.name,
-          })),
-          files: diff.files,
-        },
-        null,
-        2
-      )
+      JSON.stringify({
+        status: diff.status,
+        aheadBy: diff.ahead_by,
+        commits: diff.commits.map((c) => ({
+          sha: c.sha.slice(0, 8),
+          message: c.commit.message.split('\n')[0],
+          author: c.commit.author.name,
+        })),
+        totalFiles: diff.files.length,
+        ...(diff.files.length > maxFiles ? { truncatedFiles: diff.files.length - maxFiles } : {}),
+        files: mappedFiles,
+      })
     );
     return;
   }
@@ -242,9 +258,34 @@ function main(): void {
   const ctx = resolvePrContext(prArg, repoArg, cwdArg);
 
   if (command === 'list') {
+    const verbose = Boolean(args.verbose);
     let threads = fetchReviewThreads(ctx.owner, ctx.repo, ctx.number);
     if (args['unresolved-only']) threads = threads.filter((t) => !t.isResolved);
-    console.log(JSON.stringify({ pr: ctx, threads }, null, 2));
+    if (verbose) {
+      console.log(JSON.stringify({ pr: ctx, threads }, null, 2));
+    } else {
+      const compactThreads = threads.map((t) => {
+        const hunkLines = (t.diffHunk || '').split('\n');
+        const trimmedHunk =
+          hunkLines.length > 20 ? `${hunkLines.slice(-20).join('\n')}` : (t.diffHunk || '');
+        return {
+          id: t.id,
+          isResolved: t.isResolved,
+          isOutdated: t.isOutdated,
+          path: t.path,
+          line: t.line,
+          diffHunk: trimmedHunk.length > 1200 ? trimmedHunk.slice(-1200) : trimmedHunk,
+          comments: t.comments.map((c) => ({
+            id: c.id,
+            author: c.author,
+            body: c.body,
+            createdAt: c.createdAt,
+            ...(c.reactions.length > 0 ? { reactions: c.reactions } : {}),
+          })),
+        };
+      });
+      console.log(JSON.stringify({ pr: { fullRepo: ctx.fullRepo, number: ctx.number, headRefOid: ctx.headRefOid }, threadCount: compactThreads.length, threads: compactThreads }));
+    }
     return;
   }
 

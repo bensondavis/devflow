@@ -1,12 +1,22 @@
 {
-  "description": "Enforce strict read-only protection on ./devflow/repos/, surface workspace status on session start, and execute deterministic zero-AI slash commands like /devflow:status directly via script.",
+  "description": "Enforce strict read-only protection on ./devflow/repos/, block context-bloating main-session Bash/Grep/Glob dumps, surface workspace status on startup, run deterministic /devflow:status and /devflow:tui handoffs, and sync token/cost metrics.",
   "hooks": {
     "SessionStart": [
       {
+        "matcher": "startup",
         "hooks": [
           {
             "type": "command",
             "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/run-node.sh\" --hook-mode=session-start \"${CLAUDE_PLUGIN_ROOT}/scripts/session-init.ts\""
+          }
+        ]
+      },
+      {
+        "matcher": "compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "printf '{\"hookSpecificOutput\":{\"hookEventName\":\"SessionStart\",\"additionalContext\":\"devflow: ./devflow/repos/ is strictly read-only. Delegate follow-up Q&A, Jira/Datadog/Slack/MCP lookups, and multi-file repo checks to the devflow:investigator subagent instead of dumping git show/cat in main-session Bash.\"}}\n'"
           }
         ]
       }
@@ -23,7 +33,7 @@
     ],
     "PreToolUse": [
       {
-        "matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash",
+        "matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash|Grep|Glob",
         "hooks": [
           {
             "type": "command",

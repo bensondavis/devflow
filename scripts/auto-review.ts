@@ -111,7 +111,6 @@ export function saveAutoReviewConfig(cfg: AutoReviewConfig, baseDir?: string): v
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   cfg.updatedAt = new Date().toISOString();
 
-  // Keep latest 200 processed entries
   const entries = Object.entries(cfg.processed);
   if (entries.length > 200) {
     entries.sort((a, b) => b[1].updatedAt.localeCompare(a[1].updatedAt));
@@ -125,7 +124,6 @@ export function parseChannelList(raw: string): ChannelFilter[] {
   const out: ChannelFilter[] = [];
   const seen = new Set<string>();
   for (const part of raw.split(',').map((s) => s.trim()).filter(Boolean)) {
-    // Supports "#eng-reviews:C01234" or "C01234:#eng-reviews" or "#eng-reviews" or "C01234"
     const colonIdx = part.indexOf(':');
     let name = part;
     let id: string | undefined;
@@ -160,9 +158,6 @@ export function parseCsvTokens(raw: string): string[] {
     .filter(Boolean);
 }
 
-/**
- * Extracts GitHub PR references from Slack/messaging text (both full URLs and owner/repo#123).
- */
 export function parsePrReferences(text: string): ParsedPrRef[] {
   const results: ParsedPrRef[] = [];
   const seen = new Set<string>();
@@ -318,10 +313,33 @@ export function renderAutoReviewAgentPrompt(cfg: AutoReviewConfig): string {
   ].join('\n');
 }
 
+function summarizeConfig(cfg: AutoReviewConfig, configPath: string, recentLimit: number): Record<string, unknown> {
+  const recent = Object.values(cfg.processed)
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+    .slice(0, recentLimit)
+    .map((r) => ({ prUrl: r.prUrl, status: r.status, updatedAt: r.updatedAt }));
+
+  return {
+    configPath,
+    enabled: cfg.enabled,
+    platform: cfg.platform,
+    interval: cfg.interval,
+    channels: cfg.channels,
+    users: cfg.users,
+    repos: cfg.repos,
+    ignoreSelf: cfg.ignoreSelf,
+    autoApprove: cfg.autoApprove,
+    emojis: cfg.emojis,
+    processedCount: Object.keys(cfg.processed).length,
+    ...(recentLimit > 0 ? { recent } : {}),
+  };
+}
+
 function main(): void {
   const [command, ...rest] = process.argv.slice(2);
   const args = parseArgs(rest);
   const dirOverride = typeof args.dir === 'string' ? args.dir : undefined;
+  const verbose = Boolean(args.verbose);
 
   if (!command || command === 'help') {
     console.log(
@@ -329,7 +347,7 @@ function main(): void {
         {
           usage: [
             'auto-review.ts init --channels "#pr-reviews,C01234" [--users "alice,bob" | --users all] [--repos "org/repo"] [--platform slack] [--interval 5m] [--no-approve] [--eyes eyes] [--approved white_check_mark] [--commented speech_balloon] [--enable|--disable]',
-            'auto-review.ts status',
+            'auto-review.ts status [--verbose]',
             'auto-review.ts match [--channel <idOrName>] [--channel-id <id>] [--sender <user>] [--pr-author <login>] [--key "<channelId:ts>"] [--head-sha <sha>] --text "<message text>"',
             'auto-review.ts mark --key "<channelId:ts>" --pr "<prUrl>" --status reviewing|approved|commented|skipped [--channel-id <id>] [--ts <ts>] [--author <user>] [--head-sha <sha>]',
             'auto-review.ts prompt',
@@ -390,45 +408,22 @@ function main(): void {
     }
 
     saveAutoReviewConfig(cfg, dirOverride);
-    console.log(
-      JSON.stringify(
-        {
-          status: 'saved',
-          configPath: getAutoReviewPath(dirOverride),
-          config: cfg,
-          agentPrompt: renderAutoReviewAgentPrompt(cfg),
-        },
-        null,
-        2
-      )
-    );
+    const configPath = getAutoReviewPath(dirOverride);
+    if (verbose) {
+      console.log(JSON.stringify({ status: 'saved', configPath, config: cfg, agentPrompt: renderAutoReviewAgentPrompt(cfg) }, null, 2));
+    } else {
+      console.log(JSON.stringify({ status: 'saved', ...summarizeConfig(cfg, configPath, 0) }));
+    }
     return;
   }
 
   if (command === 'status' || command === 'show') {
     const cfg = loadAutoReviewConfig(dirOverride);
-    const recent = Object.values(cfg.processed)
-      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-      .slice(0, 20);
+    const configPath = getAutoReviewPath(dirOverride);
     console.log(
-      JSON.stringify(
-        {
-          configPath: getAutoReviewPath(dirOverride),
-          enabled: cfg.enabled,
-          platform: cfg.platform,
-          interval: cfg.interval,
-          channels: cfg.channels,
-          users: cfg.users,
-          repos: cfg.repos,
-          ignoreSelf: cfg.ignoreSelf,
-          autoApprove: cfg.autoApprove,
-          emojis: cfg.emojis,
-          processedCount: Object.keys(cfg.processed).length,
-          recent,
-        },
-        null,
-        2
-      )
+      verbose
+        ? JSON.stringify(summarizeConfig(cfg, configPath, 20), null, 2)
+        : JSON.stringify(summarizeConfig(cfg, configPath, 5))
     );
     return;
   }
@@ -483,7 +478,7 @@ function main(): void {
       prsToReview.push({ ...pr, key });
     }
 
-    console.log(JSON.stringify({ enabled: cfg.enabled, prsFound: prs.length, prsToReview, skipped }, null, 2));
+    console.log(JSON.stringify({ enabled: cfg.enabled, prsFound: prs.length, prsToReview, skipped }));
     return;
   }
 
@@ -510,7 +505,7 @@ function main(): void {
       updatedAt: new Date().toISOString(),
     };
     saveAutoReviewConfig(cfg, dirOverride);
-    console.log(JSON.stringify({ status: 'marked', record: cfg.processed[key] }, null, 2));
+    console.log(JSON.stringify({ status: 'marked', key, prUrl: cfg.processed[key].prUrl, state: status }));
     return;
   }
 
@@ -519,7 +514,7 @@ function main(): void {
     const cleared = Object.keys(cfg.processed).length;
     cfg.processed = {};
     saveAutoReviewConfig(cfg, dirOverride);
-    console.log(JSON.stringify({ status: 'cleared', cleared }, null, 2));
+    console.log(JSON.stringify({ status: 'cleared', cleared }));
     return;
   }
 

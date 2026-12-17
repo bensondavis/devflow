@@ -39,7 +39,7 @@ const CODE_FAILURE_PATTERNS: Array<{ label: string; regex: RegExp }> = [
   { label: 'Test / assertion failure', regex: /AssertionError|expect\(.*\)\.|FAIL\s+\S+|Tests:\s+\d+ failed|locator\(.*\).*not found|Timed out .* waiting for expect/i },
 ];
 
-function trimFailedLog(rawLog: string, maxChars = 6000): string {
+function trimFailedLog(rawLog: string, maxChars = 2000): string {
   const lines = rawLog.split('\n');
   const interestingIndices: number[] = [];
   const errorLineRe = /error|fail|exception|assert|timeout|502|503|504|ECONN|ETIMEDOUT|TS\d+|exit code/i;
@@ -174,11 +174,14 @@ function main(): void {
         (r.conclusion === 'failure' || r.conclusion === 'timed_out' || r.conclusion === 'startup_failure')
     );
 
-    const reports = failedRuns.map((run) => {
+    const verbose = Boolean(args.verbose);
+    const maxRuns = verbose ? failedRuns.length : 3;
+    const maxLogChars = verbose ? 6000 : 2000;
+    const reports = failedRuns.slice(0, maxRuns).map((run) => {
       let logExcerpt = '';
       try {
         const rawLog = execGh(['run', 'view', String(run.databaseId), '--repo', ctx.fullRepo, '--log-failed']);
-        logExcerpt = trimFailedLog(rawLog);
+        logExcerpt = trimFailedLog(rawLog, maxLogChars);
       } catch (err: unknown) {
         const e = err as { message?: string };
         logExcerpt = `Could not retrieve job logs: ${e.message ?? 'unknown error'}`;
@@ -202,8 +205,16 @@ function main(): void {
       };
     });
 
+    const maxFiles = verbose ? prFiles.length : 30;
     console.log(
-      JSON.stringify({ pr: ctx, prChangedFiles: prFiles, failedRunCount: reports.length, failedRuns: reports }, null, 2)
+      JSON.stringify({
+        pr: { fullRepo: ctx.fullRepo, number: ctx.number, headRefOid: ctx.headRefOid },
+        prChangedFilesTotal: prFiles.length,
+        prChangedFiles: prFiles.slice(0, maxFiles),
+        totalFailedRuns: failedRuns.length,
+        failedRunCount: reports.length,
+        failedRuns: reports,
+      })
     );
     return;
   }

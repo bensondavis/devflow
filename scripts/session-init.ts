@@ -18,16 +18,22 @@ interface StateSummary {
   tasks?: Array<{ status: string }>;
 }
 
-function captureSessionContext(defaultCwd: string): void {
+interface SessionStartPayload {
+  session_id?: string;
+  transcript_path?: string;
+  cwd?: string;
+  source?: string;
+}
+
+const CONTEXT_HYGIENE_RULE =
+  'Context hygiene: delegate follow-up Q&A, Jira/Datadog/Slack/MCP lookups, and multi-file repo checks to the `devflow:investigator` subagent instead of dumping `git show`/`cat` in main-session Bash.';
+
+function captureSessionContext(defaultCwd: string): SessionStartPayload {
   try {
-    if (process.stdin.isTTY) return;
+    if (process.stdin.isTTY) return {};
     const raw = fs.readFileSync(0, 'utf8').trim();
-    if (!raw) return;
-    const payload = JSON.parse(raw) as {
-      session_id?: string;
-      transcript_path?: string;
-      cwd?: string;
-    };
+    if (!raw) return {};
+    const payload = JSON.parse(raw) as SessionStartPayload;
     if (payload.session_id) {
       recordSessionMeta({
         sessionId: payload.session_id,
@@ -39,25 +45,42 @@ function captureSessionContext(defaultCwd: string): void {
         transcriptPath: payload.transcript_path,
       });
     }
+    return payload;
   } catch {
-    // Non-fatal
+    return {};
   }
 }
 
 function main(): void {
   const cwd = process.cwd();
-  captureSessionContext(cwd);
+  const payload = captureSessionContext(cwd);
+  const sessionSource = (payload.source ?? 'startup').toLowerCase();
+  const effectiveCwd = payload.cwd ? path.resolve(payload.cwd) : cwd;
+
+  // Defense-in-depth: never re-inject heavy startup/autoResume directives on compact or TUI resume
+  if (sessionSource === 'compact' || sessionSource === 'resume') {
+    process.stdout.write(
+      `${JSON.stringify({
+        hookSpecificOutput: {
+          hookEventName: 'SessionStart',
+          additionalContext: `devflow: ./devflow/repos/ is strictly read-only. ${CONTEXT_HYGIENE_RULE}`,
+        },
+      })}\n`
+    );
+    return;
+  }
+
   const scriptDir = path.dirname(fileURLToPath(import.meta.url));
   const pluginRoot = path.resolve(scriptDir, '..');
 
-  const integrations = discoverIntegrations(cwd, { includeCli: false });
+  const integrations = discoverIntegrations(effectiveCwd, { includeCli: false });
   const spTag = integrations.superpowers.installed ? 'Superpowers ✔' : 'Superpowers: not installed';
   const mcpTag =
     integrations.mcps.length > 0
       ? `MCPs (${integrations.mcps.length}): ${integrations.mcps.map((m) => m.name).slice(0, 6).join(', ')}`
       : 'MCPs: none';
 
-  const wsPaths = getWorkspacePaths(undefined, cwd);
+  const wsPaths = getWorkspacePaths(undefined, effectiveCwd);
   const configPath = wsPaths.configPath;
   if (!fs.existsSync(configPath)) {
     const msg = `devflow plugin ready (${spTag} | ${mcpTag}). Run /devflow:setup to initialize your workspace, or /devflow:plan to start in plan mode.`;
@@ -102,7 +125,7 @@ function main(): void {
         const child = spawn(
           'bash',
           [path.join(scriptDir, 'run-node.sh'), path.join(scriptDir, scriptName), ...extraArgs],
-          { detached: true, stdio: 'ignore', cwd }
+          { detached: true, stdio: 'ignore', cwd: effectiveCwd }
         );
         child.unref();
         return true;
@@ -148,7 +171,7 @@ function main(): void {
 
     const summaryLine =
       `devflow active (./devflow/): ${repoCount} repo(s), ${wtCount} worktree(s), ${working} active${alerts}${bgTag}${autoReviewTag} | ${spTag} | ${mcpTag}. ` +
-      `Use /devflow:status, /devflow:ui, or /devflow:tui. (./devflow/repos/ is strictly read-only.)`;
+      `Use /devflow:status, /devflow:ui, or /devflow:tui. (./devflow/repos/ is strictly read-only.) ${CONTEXT_HYGIENE_RULE}`;
 
     let recoveryInstruction = '';
     if (restartedDaemons.length > 0) {

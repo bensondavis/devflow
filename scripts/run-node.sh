@@ -155,4 +155,61 @@ fi
 
 # Put Node 24 first on PATH so child processes also inherit Node 24
 export PATH="$(dirname "$NODE24_BIN"):${PATH}"
-exec "$NODE24_BIN" "$@"
+
+# Direct exec (no stdout buffering/capping) for hooks, streaming/interactive scripts, -e, or --verbose
+SCRIPT_TARGET="${1:-}"
+SCRIPT_BASE="$(basename "${SCRIPT_TARGET}" 2>/dev/null || true)"
+SKIP_CAP=0
+
+if [[ -n "$HOOK_MODE" || "${DEVFLOW_NO_TRUNCATE:-0}" == "1" || "$SCRIPT_TARGET" == "-e" || "$SCRIPT_TARGET" == "--eval" ]]; then
+  SKIP_CAP=1
+fi
+
+case "$SCRIPT_BASE" in
+  watch-pr.ts|tui.ts|ui-server.ts|housekeep.ts|status.ts|metrics.ts|publish.ts)
+    SKIP_CAP=1
+    ;;
+esac
+
+for arg in "$@"; do
+  if [[ "$arg" == "--verbose" || "$arg" == "--full" ]]; then
+    SKIP_CAP=1
+    break
+  fi
+done
+
+if [[ "$SKIP_CAP" -eq 1 ]]; then
+  exec "$NODE24_BIN" "$@"
+fi
+
+# Hard stdout safety cap for non-streaming CLI scripts (prevents context-window spikes)
+MAX_BYTES="${DEVFLOW_MAX_STDOUT_BYTES:-8192}"
+TMP_OUT="$(mktemp "${TMPDIR:-/tmp}/devflow-out.XXXXXX")"
+set +e
+"$NODE24_BIN" "$@" > "$TMP_OUT"
+RC=$?
+set -e
+
+BYTE_SIZE="$(wc -c < "$TMP_OUT" | tr -d ' ')"
+if [[ "$BYTE_SIZE" -le "$MAX_BYTES" ]]; then
+  cat "$TMP_OUT"
+  rm -f "$TMP_OUT"
+  exit "$RC"
+fi
+
+# Spill oversized output to ./devflow/tmp/ (or /tmp) and print a compact head/tail preview
+SPILL_DIR="${TMPDIR:-/tmp}"
+if [[ -d "${PWD}/devflow" ]]; then
+  SPILL_DIR="${PWD}/devflow/tmp"
+  mkdir -p "$SPILL_DIR" 2>/dev/null || SPILL_DIR="${TMPDIR:-/tmp}"
+fi
+SAFE_NAME="${SCRIPT_BASE//[^a-zA-Z0-9._-]/_}"
+SPILL_FILE="${SPILL_DIR}/${SAFE_NAME:-script}-$(date +%s)-$$.out"
+mv "$TMP_OUT" "$SPILL_FILE"
+
+head -c 3500 "$SPILL_FILE"
+printf '\n\n... [DEVFLOW STDOUT CAPPED: %s bytes exceeded %s-byte limit. Full output saved to: %s — inspect selectively with Read(offset, limit) or re-run with --verbose] ...\n\n' \
+  "$BYTE_SIZE" "$MAX_BYTES" "$SPILL_FILE"
+tail -c 1500 "$SPILL_FILE"
+printf '\n'
+exit "$RC"

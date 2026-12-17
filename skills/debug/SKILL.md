@@ -25,8 +25,8 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/run-node.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/
 - **If Superpowers is not installed**:
   Inform the user briefly that Superpowers is not detected (they can install it via `/plugin install superpowers@claude-plugins-official`) and apply the same disciplined 4-phase root-cause process: (1) Gather evidence & reproduce, (2) Trace root cause across component boundaries, (3) Write failing reproduction test, (4) Apply minimal verified fix.
 
-### Step 3: Pull Live Evidence From All Relevant Local MCP Servers
-Actively use connected `mcp__*` tools discovered in Step 1 before guessing:
+### Step 3: Pull Live Evidence via `devflow:investigator` Subagent
+Delegate heavy MCP log/trace/thread queries and read-only stack-trace tracing across `./devflow/repos/` to **`devflow:investigator`** (`Agent` tool) so raw Datadog/Slack/Jira/product-MCP payloads stay out of the main session and return only a ≤25-line evidence brief:
 - **Datadog / Observability MCP**: Fetch matching error logs, APM traces, stack traces, service metrics, and failing monitor alerts.
 - **Slack MCP**: Search recent incident channels or engineering threads mentioning the error or feature.
 - **Local / Custom Product MCP Servers**: Query product state, configs, feature flags, API schemas, or internal diagnostics.
