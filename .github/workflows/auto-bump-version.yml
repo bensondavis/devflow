@@ -6,40 +6,43 @@ on:
       - main
 
 permissions:
-  contents: write
-
-concurrency:
-  group: auto-bump-version
-  cancel-in-progress: false
+  contents: read
 
 jobs:
   bump-version:
-    if: github.actor != 'github-actions[bot]' && !contains(github.event.head_commit.message, '[skip ci]') && !contains(github.event.head_commit.message, 'chore(release):')
+    if: >-
+      !endsWith(github.actor, '[bot]') &&
+      !contains(github.event.head_commit.message, '[skip ci]')
     runs-on: ubuntu-latest
     steps:
+      - name: Generate GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ vars.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          token: ${{ steps.app-token.outputs.token }}
           fetch-depth: 2
-
-      - name: Setup Node.js 24
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: '24'
 
       - name: Check if version was already bumped in this push
         id: check
         run: |
-          if git rev-parse HEAD~1 >/dev/null 2>&1; then
-            PREV_VER=$(git show HEAD~1:.claude-plugin/plugin.json 2>/dev/null | node -e "const fs=require('fs');try{console.log(JSON.parse(fs.readFileSync(0,'utf8')).version||'')}catch{}")
-            CURR_VER=$(node -p "JSON.parse(require('fs').readFileSync('.claude-plugin/plugin.json','utf8')).version")
-            if [ -n "$PREV_VER" ] && [ "$PREV_VER" != "$CURR_VER" ]; then
-              echo "already_bumped=true" >> "$GITHUB_OUTPUT"
-              echo "Version already bumped ($PREV_VER -> $CURR_VER); skipping auto-bump."
-              exit 0
-            fi
+          if git diff --name-only HEAD~1 HEAD | grep -qx '.claude-plugin/plugin.json'; then
+            echo "already_bumped=true" >> "$GITHUB_OUTPUT"
+            echo "Version already modified in this push; skipping auto-bump."
+            exit 0
           fi
           echo "already_bumped=false" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Node.js 24
+        if: steps.check.outputs.already_bumped != 'true'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
 
       - name: Bump patch version across manifests
         if: steps.check.outputs.already_bumped != 'true'
@@ -76,11 +79,11 @@ jobs:
           ')
           echo "version=$NEW_VER" >> "$GITHUB_OUTPUT"
 
-      - name: Commit bumped version
+      - name: Commit and push bumped version
         if: steps.check.outputs.already_bumped != 'true'
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config user.name "${{ steps.app-token.outputs.app-slug }}[bot]"
+          git config user.email "${{ steps.app-token.outputs.app-slug }}[bot]@users.noreply.github.com"
           git add .claude-plugin/plugin.json .claude-plugin/marketplace.json package.json
           git commit -m "chore(release): v${{ steps.bump.outputs.version }} [skip ci]"
           git push origin HEAD:main
