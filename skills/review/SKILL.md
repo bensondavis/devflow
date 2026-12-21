@@ -10,6 +10,7 @@ Perform a high-effort, memory-aware PR review and monitor subsequent commits/rep
 > 1. **READ-ONLY GUARANTEE**: Never edit files or create local branches inside `./devflow/repos/`. Read selective file context only via `Read(offset, limit)` or inside a read-only subagent.
 > 2. **USE `/code-review` IN A HIGH-EFFORT SUBAGENT**: Always spawn a dedicated subagent (`Agent` with high/max effort, e.g. `opus`) that invokes Claude Code's `/code-review` skill with `high` effort and `dont post any findings` so long PRs are audited thoroughly without posting unfiltered noise or bloating the main session.
 > 3. **CLEAN APPROVALS ONLY**: When approving a PR, **DO NOT add any summary comment** (`Reviewed at ...`, `No code changes needed...`, bullet recaps, etc.). **Only approve — nothing else.**
+> 4. **AI MESSAGE PREFIX (`:sparkles:`)**: Every comment or message posted by the AI on GitHub MUST start with `:sparkles:` so end-users know it is an automated AI message. `threads.ts` (`reply`, `comment`, `post-review`) enforces this automatically; include `:sparkles:` explicitly if ever posting directly via `gh`. (Approvals via `threads.ts approve` remain comment-free.)
 
 ### Step 1: Resolve PR, Register Live Task, Check MCPs & Load Review Memory
 1. Resolve PR metadata (`gh pr view <PR_REF> --json number,url,title,body,author,baseRefName,headRefName,headRefOid,files`). Define `<REVIEW_TASK_ID>` as `review-<repo>-<PR_NUMBER>`.

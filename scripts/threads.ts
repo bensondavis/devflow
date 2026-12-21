@@ -3,6 +3,17 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ghGraphql, ghJson, parseArgs, resolvePrContext } from './gh.ts';
 
+export const AI_EMOJI_PREFIX = ':sparkles:';
+
+export function formatAiMessage(body: string): string {
+  const trimmed = body.trim();
+  if (!trimmed) return '';
+  if (trimmed.startsWith(AI_EMOJI_PREFIX) || trimmed.startsWith('✨')) {
+    return trimmed;
+  }
+  return `${AI_EMOJI_PREFIX} ${trimmed}`;
+}
+
 export interface ThreadComment {
   id: string;
   author: string;
@@ -136,7 +147,18 @@ export function replyToThread(threadId: string, body: string): void {
         comment { id }
       }
     }`,
-    { threadId, body }
+    { threadId, body: formatAiMessage(body) }
+  );
+}
+
+export function postPrComment(
+  fullRepo: string,
+  prNumber: number,
+  body: string
+): { id: number; html_url: string } {
+  return ghJson<{ id: number; html_url: string }>(
+    ['api', '-X', 'POST', `repos/${fullRepo}/issues/${prNumber}/comments`, '--input', '-'],
+    JSON.stringify({ body: formatAiMessage(body) })
   );
 }
 
@@ -167,6 +189,7 @@ function main(): void {
         usage: [
           'threads.ts list [--pr 123] [--repo owner/repo] [--unresolved-only]',
           'threads.ts reply --thread-id <id> --body "msg"',
+          'threads.ts comment --pr 123 [--repo owner/repo] --body "msg"',
           'threads.ts resolve --thread-id <id>',
           'threads.ts approve --pr 123 [--repo owner/repo]',
           'threads.ts post-review --pr 123 --repo owner/repo --file review.json',
@@ -289,6 +312,14 @@ function main(): void {
     return;
   }
 
+  if (command === 'comment') {
+    const body = String(args.body || '');
+    if (!body.trim()) throw new Error('--body is required');
+    const result = postPrComment(ctx.fullRepo, ctx.number, body);
+    console.log(JSON.stringify({ status: 'commented', pr: ctx.number, repo: ctx.fullRepo, comment: result }));
+    return;
+  }
+
   if (command === 'approve') {
     const result = ghJson<{ id: number; html_url: string; state: string }>(
       ['api', '-X', 'POST', `repos/${ctx.fullRepo}/pulls/${ctx.number}/reviews`, '--input', '-'],
@@ -304,13 +335,13 @@ function main(): void {
     const draft = JSON.parse(fs.readFileSync(draftFile, 'utf8')) as ReviewDraft;
     const payload = {
       commit_id: ctx.headRefOid,
-      body: draft.event === 'APPROVE' ? '' : (draft.body ?? ''),
+      body: draft.event === 'APPROVE' ? '' : formatAiMessage(draft.body ?? ''),
       event: draft.event,
       comments: (draft.comments ?? []).map((c) => ({
         path: c.path,
         line: c.line,
         side: c.side ?? 'RIGHT',
-        body: c.body,
+        body: formatAiMessage(c.body),
       })),
     };
     const result = ghJson<{ id: number; html_url: string; state: string }>(
