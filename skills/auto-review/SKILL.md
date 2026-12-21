@@ -14,6 +14,7 @@ Configure or run the messaging-channel looped PR auto-reviewer: `$ARGUMENTS`
 >    - `emojis.reviewing` (default `:eyes:` / `eyes`) **as soon as review starts**
 >    - `emojis.approved` (default `:white_check_mark:` / `white_check_mark`) **when approved cleanly**
 >    - `emojis.commented` (default `:speech_balloon:` / `speech_balloon`) **when review comments are posted**
+> 5. **AI MESSAGE PREFIX (`:sparkles:`)**: Every comment or message posted by the AI on GitHub MUST start with `:sparkles:` so end-users know it is an automated AI message (`threads.ts post-review`, `reply`, and `comment` enforce this automatically; approvals via `threads.ts approve` remain comment-free).
 
 ---
 

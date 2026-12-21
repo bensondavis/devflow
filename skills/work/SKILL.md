@@ -10,6 +10,7 @@ Execute an end-to-end, strictly worktree-isolated implementation and PR lifecycl
 > 1. `./devflow/repos/` is **STRICTLY READ-ONLY** (enforced by `PreToolUse` hook). **NEVER `cd` into `./devflow/repos/`** and never edit, write, install packages, switch branches, or commit inside `./devflow/repos/`. Use Read/Grep/Glob with explicit paths or `git -C` from the workspace root, and perform all edits, test runs, commits, and PRs strictly inside `./devflow/worktrees/`.
 > 2. **Automatic PR Creation**: Unless `--no-pr` is explicitly passed, `/devflow:work` **MUST** commit, push, and open the GitHub PR automatically via `worktrees.ts open-pr` as soon as implementation and checks pass—never stop after editing or committing locally without opening the PR and starting `watch-pr.ts`.
 > 3. **Context Hygiene**: Delegate multi-repo read-only impact analysis, Jira/Datadog/Slack/MCP lookups, CI log triage, and follow-up Q&A to the **`devflow:investigator`** subagent so raw MCP JSON and `Bash` logs never bloat the main session. When calling Jira MCP directly, request minimal `fields` (`summary,description,status,comment`) and cap `maxResults <= 5`.
+> 4. **AI MESSAGE PREFIX (`:sparkles:`)**: Every comment or message posted by the AI on GitHub MUST start with `:sparkles:` so end-users know it is an automated AI message (`threads.ts reply` and `threads.ts comment` enforce this automatically; include `:sparkles:` explicitly if ever posting directly via `gh`).
 
 ### Step 0: Plan Mode & Bug Routing Check
 - Route to `/devflow:plan` **only** if `--plan` is explicitly passed, or `--new-project` is passed without `--no-plan`, or the user explicitly asks to plan first. For Jira tickets/stories or tasks invoked directly with `/devflow:work`, execute straight through to opening the PR automatically!
@@ -60,7 +61,7 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/run-node.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/
 ### Step 5: Handle Monitor Events (Comments & Smart CI/E2E Triage)
 
 - **`NEW_REVIEW_COMMENT` or `NEW_ISSUE_COMMENT`**:
-  Set state `working`, fix inside `<WT_DIR>`, run tests, push, reply with short SHA + resolve via `threads.ts`, and return state to `idle`.
+  Set state `working`, fix inside `<WT_DIR>`, run tests, push, reply with short SHA via `threads.ts reply` (for review threads, then `threads.ts resolve`) or `threads.ts comment` (for top-level PR comments)—both automatically prefix messages with `:sparkles:`—and return state to `idle`.
 
 - **`CI_FAILED` (Smart Root-Cause Triage)**:
   1. Set state `working` ("Triaging CI/E2E failure").
